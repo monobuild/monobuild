@@ -501,6 +501,7 @@ func (s *Server) prepare(b *build, secrets []string) func(context.Context, *mono
 	if s.useMise {
 		tools, _ = mise.New(s.cfg.Mise.Path) // Serve checked that mise exists
 		tools.Output = func(c *monobuild.BuildConfiguration) io.Writer { return streamWriter{b, c.Label, "stderr"} }
+		tools.NoColor = true // the output goes to the history and the web UI
 	}
 	return func(ctx context.Context, configuration *monobuild.BuildConfiguration, env []string) ([]string, error) {
 		env = append(slices.Clip(env), extra...)

@@ -2,6 +2,7 @@ package mise
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,10 +13,13 @@ import (
 	"github.com/monobuild/monobuild"
 )
 
-// fakeMise writes a mise script that logs its arguments and prints MB_MISE=yes for env
+// fakeMise writes a mise script that logs its arguments and prints MB_MISE=yes for env. With FAKE_MISE_MISSING,
+// install --dry-run-code reports a missing tool; install writes a line to stderr and logs NO_COLOR.
 const fakeMise = `#!/bin/sh
 echo "$*" >> "$FAKE_MISE_LOG"
 if [ "$1" = "$FAKE_MISE_FAIL" ]; then echo "failed $1" >&2; exit 1; fi
+if [ "$2" = --dry-run-code ]; then [ -n "$FAKE_MISE_MISSING" ] && exit 1; exit 0; fi
+if [ "$1" = install ]; then echo "NO_COLOR=$NO_COLOR" >> "$FAKE_MISE_LOG"; echo "installing" >&2; fi
 if [ "$1" = env ]; then echo '{"MB_MISE":"yes"}'; fi
 `
 
@@ -55,8 +59,33 @@ func TestPrepareOrderAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(calls), "env --json\ninstall\nenv --json\n"; got != want {
-		t.Fatalf("got calls %q, want %q (one run per directory)", got, want)
+	if got, want := string(calls), "env --json\ninstall --dry-run-code\nenv --json\n"; got != want {
+		t.Fatalf("got calls %q, want %q (one run per directory, no install when nothing is missing)", got, want)
+	}
+}
+
+func TestPrepareInstallsMissing(t *testing.T) {
+	for _, noColor := range []bool{false, true} {
+		tools, log := newFake(t)
+		var output strings.Builder
+		tools.Output = func(*monobuild.BuildConfiguration) io.Writer { return &output }
+		tools.NoColor = noColor
+		base := []string{"FAKE_MISE_LOG=" + log, "FAKE_MISE_MISSING=1"}
+		env, err := tools.Prepare(context.Background(), configuration("."), base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls, _ := os.ReadFile(log)
+		color := map[bool]string{true: "1"}[noColor]
+		if want := "env --json\ninstall --dry-run-code\ninstall\nNO_COLOR=" + color + "\nenv --json\n"; string(calls) != want {
+			t.Fatalf("NoColor %v: calls %q, want %q", noColor, calls, want)
+		}
+		if output.String() != "installing\n" {
+			t.Fatalf("install output %q", output.String())
+		}
+		if slices.Contains(env, "NO_COLOR=1") {
+			t.Fatal("NO_COLOR leaked into the build environment")
+		}
 	}
 }
 

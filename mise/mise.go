@@ -31,7 +31,8 @@ import (
 
 // Tools runs mise for the build configurations of one build
 type Tools struct {
-	Output func(configuration *monobuild.BuildConfiguration) io.Writer // Output returns the writer for the output of mise install; nil discards it
+	Output  func(configuration *monobuild.BuildConfiguration) io.Writer // Output returns the writer for the output of mise install; nil discards it
+	NoColor bool                                                        // NoColor turns off colors in the output of mise install, for output that is not a terminal
 
 	binary string
 	mu     sync.Mutex                   // mu allows one mise process at a time: parallel installs of the same tool conflict
@@ -60,12 +61,20 @@ func (t *Tools) Prepare(ctx context.Context, configuration *monobuild.BuildConfi
 		if _, err := t.run(ctx, dir, env, nil, "env", "--json"); err != nil {
 			return nil, err
 		}
-		var output io.Writer
-		if t.Output != nil {
-			output = t.Output(configuration)
-		}
-		if _, err := t.run(ctx, dir, env, output, "install"); err != nil {
-			return nil, err
+		// only when a tool is missing: mise install lists every tool, also the global ones, each time.
+		// Any error, also of an old mise without the flag, leads to mise install, which reports it.
+		if _, err := t.run(ctx, dir, env, nil, "install", "--dry-run-code"); err != nil {
+			var output io.Writer
+			if t.Output != nil {
+				output = t.Output(configuration)
+			}
+			installEnv := env
+			if t.NoColor {
+				installEnv = append(slices.Clip(env), "NO_COLOR=1")
+			}
+			if _, err := t.run(ctx, dir, installEnv, output, "install"); err != nil {
+				return nil, err
+			}
 		}
 		out, err := t.run(ctx, dir, env, nil, "env", "--json")
 		if err != nil {

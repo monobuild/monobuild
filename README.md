@@ -114,7 +114,7 @@ This will be added to the first stage (no dependency) and executed in parallel a
 If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory of each build configuration before the commands:
 
 1. `mise env` checks that the mise config is trusted. An untrusted config stops the build; run `mise trust` in that directory.
-2. `mise install` installs the tools.
+2. `mise install` installs the tools, but only when `mise install --dry-run-code` reports a missing tool; otherwise nothing is shown. The daemon runs it without colors (`NO_COLOR=1`), because its output goes to the history and the web UI.
 3. The commands get the environment from `mise env`. Variables in the marker replace mise variables with the same name.
 
 mise also applies its global config. Use `--no-mise` to turn this off.
