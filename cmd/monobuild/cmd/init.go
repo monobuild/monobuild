@@ -34,7 +34,7 @@ The template used:
       - echo new marker
     environment:
       MONOBUILD_VERSION: <version>
-    label: <current directory name>`,
+    label: "<current directory name>"`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return methods.CreateMarkerFile(viper.GetString("marker"))
 	},

@@ -3,6 +3,7 @@ package methods
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"text/template"
 )
 
@@ -13,7 +14,7 @@ func CreateMarkerFile(markerFileName string) error {
 		return err
 	}
 
-	tmpl, err := template.New("").Parse(markerTemplate)
+	tmpl, err := template.New("").Funcs(template.FuncMap{"quote": strconv.Quote}).Parse(markerTemplate)
 	if err != nil {
 		return err
 	}

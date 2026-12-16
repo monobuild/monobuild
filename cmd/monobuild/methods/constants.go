@@ -6,5 +6,5 @@ commands:
   - echo new marker
 environment:
   MONOBUILD_VERSION: {{ .Version }}
-label: {{ .Directory }}
+label: {{ quote .Directory }}
 `
