@@ -133,6 +133,8 @@ mise also applies its global config. Use `--no-mise` to turn this off.
 
 ### Daemon
 
+Step-by-step guides for the web UI on macOS and Linux, only on this machine or on your tailnet, are in [docs](docs/README.md).
+
 `monobuild --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client.
 
 `monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `monobuild --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
