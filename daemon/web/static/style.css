@@ -26,7 +26,22 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 .header-row { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; flex-wrap: wrap; }
 .brand { font-weight: var(--weight-bold); font-size: var(--text-xl); color: var(--text-primary); letter-spacing: var(--tracking-tight); }
 .brand:hover { text-decoration: none; color: var(--accent); }
-.header-row .meta { flex: 1; }
+.header-row > .meta:first-of-type { flex: 1; }
+.header-row form { margin: 0; }
+
+/* Login */
+.login { max-width: 28rem; width: 100%; margin: var(--space-12) auto 0; }
+.login-form { display: grid; gap: var(--space-4); }
+.login label { font-weight: var(--weight-semibold); }
+.login input {
+  font: var(--text-meta);
+  color: var(--text-primary);
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  min-height: 44px;
+}
 
 .headline { font: var(--text-headline); letter-spacing: var(--tracking-tight); margin: 0; }
 .headline.workspace { font-size: var(--text-2xl); overflow-wrap: anywhere; }

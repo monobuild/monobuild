@@ -26,8 +26,13 @@ import (
 //go:embed web/static
 var webFiles embed.FS
 
-// webRoutes returns the handler of the web UI: HTML pages and static files, no JSON API
+// webRoutes returns the handler of the local web UI: HTML pages and static files, no JSON API
 func (s *Server) webRoutes() http.Handler {
+	return securityHeaders(s.webMux())
+}
+
+// webMux returns the pages and static files of the web UI
+func (s *Server) webMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", staticFiles()))
 	mux.HandleFunc("GET /{$}", s.overviewPage)
@@ -36,7 +41,7 @@ func (s *Server) webRoutes() http.Handler {
 	mux.HandleFunc("GET /builds/{id}", s.buildPage)
 	mux.HandleFunc("GET /builds/{id}/summary", s.summaryFragment)
 	mux.HandleFunc("GET /builds/{id}/output", s.outputFragment)
-	return securityHeaders(mux)
+	return mux
 }
 
 // staticFiles serves the embedded files with an ETag: embedded files have no modification time,
@@ -70,7 +75,7 @@ func staticFiles() http.Handler {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
@@ -110,13 +115,7 @@ func (s *Server) listenWeb() (*http.Server, net.Listener, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	handler := s.webRoutes()
-	host, _, _ := net.SplitHostPort(s.cfg.Web.Listen)
-	if isLoopback(host) {
-		handler = loopbackHosts(handler)
-	} else {
-		s.log.Warnf("the web UI on %s has no authentication: everyone who can connect can read the build output", s.cfg.Web.Listen)
-	}
+	handler := loopbackHosts(s.webRoutes()) // the config allows only loopback addresses
 	s.webURL = "http://" + ln.Addr().String()
 	s.log.Infof("web UI on %s", s.webURL)
 	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}, ln, nil

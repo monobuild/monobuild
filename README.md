@@ -140,7 +140,7 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       days: 7                                   # builds older than this are deleted
       directory: ""                             # default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history
     web:
-      listen: 127.0.0.1:7781                    # address of the web UI; default: off
+      listen: 127.0.0.1:7781                    # localhost address of the web UI, without login; default: off
     queue:
       runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
     remote:
@@ -153,7 +153,10 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 
-The web UI is off by default. With `web.listen` the daemon serves it on that TCP address; `monobuild daemon status` shows the address. It shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. The web UI has no authentication yet: on an address other than localhost, everyone who can connect can read the build output, which can contain secrets. On localhost, the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
+The web UI shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. `monobuild daemon status` shows its addresses. There are two ways to reach it:
+
+- `web.listen`: plain HTTP on a localhost address, without login, for the user of this machine. Other addresses are refused, and the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
+- `remote.listen`: the remote listener also serves the web UI, over TLS. You log in with a token from `remote.tokens`; the session lasts 12 hours, or until you log out or the daemon restarts. The session cookie is `Secure`, `HttpOnly` and `SameSite=Strict`, and the daemon refuses cross-origin form posts.
 
 #### Remote clients
 
@@ -167,7 +170,6 @@ Risks of the remote listener:
 - For uploaded workspaces the daemon trusts their mise configuration files automatically, as if you had run `mise trust`. A mise configuration can run commands (for example hooks, tasks and `env._.source`), so this gives no extra protection; it is the same trust as above. On the local socket an untrusted mise configuration still stops the build.
 - Each token can read the builds and the output of all other tokens, and cancel their builds. Output can contain secrets.
 - All builds run as the same user, without isolation between them.
-- The web UI has no login yet; do not make it reachable from other machines.
 
 The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 

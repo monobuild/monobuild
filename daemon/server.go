@@ -49,6 +49,8 @@ type Server struct {
 	webURL  string // webURL is the address of the web UI; empty if it is off
 	// remoteURL is the address for remote clients; empty if it is off
 	remoteURL string
+	tokens    map[string]string // tokens maps token hashes to names; set with the remote listener
+	sessions  *sessions         // sessions are the web UI logins on the remote listener
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
 <title>{{.Title}} · monobuild</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/style.css">
@@ -16,7 +17,9 @@
 <div class="container header-row">
 <a class="brand" href="/">monobuild</a>
 <span class="meta">build daemon {{.Version}}</span>
-<button type="button" id="mode-toggle" class="button" aria-pressed="false">Dark mode</button>
+{{with .User}}<span class="meta">signed in as {{.}}</span>
+<form method="post" action="/logout" hx-boost="false"><button type="submit" class="button">Log out</button></form>
+{{end}}<button type="button" id="mode-toggle" class="button" aria-pressed="false">Dark mode</button>
 </div>
 </header>
 <main class="container">

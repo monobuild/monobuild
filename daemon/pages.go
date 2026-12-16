@@ -45,6 +45,7 @@ type overviewView struct {
 	HasMore        bool // HasMore is set if there are more history rows
 	Days           int  // Days is the history length; 0 if the history is off
 	Version, Title string
+	User           string // User is the token name of a remote session; empty on the local web listener
 }
 
 func (s *Server) overview(r *http.Request) overviewView {
@@ -62,6 +63,7 @@ func (s *Server) overview(r *http.Request) overviewView {
 		Version:      s.version,
 		Title:        "Builds",
 	}
+	view.User, _ = clientName(r.Context())
 	if s.store != nil {
 		view.Days = s.cfg.History.Days
 	}
@@ -88,6 +90,7 @@ type buildView struct {
 	Selected       string // Selected is the configuration whose output is shown
 	Output         *outputView
 	Version, Title string
+	User           string // User is the token name of a remote session; empty on the local web listener
 }
 
 // outputView is the output of one configuration from the event index Start on
@@ -123,7 +126,9 @@ func (s *Server) newBuildView(b *build, selected string) buildView {
 
 func (s *Server) buildPage(w http.ResponseWriter, r *http.Request) {
 	if b := s.buildFor(w, r); b != nil {
-		s.render(w, "build", s.newBuildView(b, r.URL.Query().Get("configuration")))
+		view := s.newBuildView(b, r.URL.Query().Get("configuration"))
+		view.User, _ = clientName(r.Context())
+		s.render(w, "build", view)
 	}
 }
 
@@ -179,6 +184,10 @@ func newOutputView(b *build, configuration string, start int) *outputView {
 
 // render executes a template into a buffer first, so that an error becomes a 500 response
 func (s *Server) render(w http.ResponseWriter, name string, data any) {
+	s.renderStatus(w, http.StatusOK, name, data)
+}
+
+func (s *Server) renderStatus(w http.ResponseWriter, status int, name string, data any) {
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, name, data); err != nil {
 		s.log.Errorf("web: %s: %v", name, err)
@@ -186,6 +195,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
 }
 

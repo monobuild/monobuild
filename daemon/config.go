@@ -71,7 +71,7 @@ type QueueConfig struct {
 
 // WebConfig configures the web UI
 type WebConfig struct {
-	Listen string `yaml:"listen"` // Listen is the TCP address of the web UI, for example 127.0.0.1:7781; empty means off
+	Listen string `yaml:"listen"` // Listen is the localhost address of the web UI, for example 127.0.0.1:7781; empty means off
 }
 
 // HistoryConfig configures the build history on disk
@@ -159,8 +159,12 @@ func (cfg *Config) setDefaults() error {
 	}
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
 	if cfg.Web.Listen != "" {
-		if _, _, err := net.SplitHostPort(cfg.Web.Listen); err != nil {
+		host, _, err := net.SplitHostPort(cfg.Web.Listen)
+		if err != nil {
 			return fmt.Errorf("web.listen: %w", err)
+		}
+		if !isLoopback(host) {
+			return fmt.Errorf("web.listen %q: only localhost addresses; for other machines use remote.listen, which serves the web UI with a login", cfg.Web.Listen)
 		}
 	}
 	if err := cfg.Remote.check(); err != nil {

@@ -70,6 +70,11 @@ func TestLoadConfigWebListen(t *testing.T) {
 	if _, err := LoadConfig(writeConfig(t, "web:\n  listen: \"7781\"\n")); err == nil {
 		t.Fatal("expected error for an address without host")
 	}
+	for _, address := range []string{":7781", "0.0.0.0:7781", "192.168.1.2:7781"} {
+		if _, err := LoadConfig(writeConfig(t, "web:\n  listen: \""+address+"\"\n")); err == nil {
+			t.Errorf("%s: only localhost addresses are allowed", address)
+		}
+	}
 	cfg, err := LoadConfig(writeConfig(t, "web:\n  listen: 127.0.0.1:7781\n"))
 	if err != nil || cfg.Web.Listen != "127.0.0.1:7781" {
 		t.Fatalf("got %+v, %v", cfg.Web, err)

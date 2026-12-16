@@ -50,13 +50,9 @@ func clientName(ctx context.Context) (name string, ok bool) {
 
 // authenticate lets only requests with a configured bearer token through and stores the token name in the context
 func (s *Server) authenticate(next http.Handler) http.Handler {
-	names := make(map[string]string, len(s.cfg.Remote.Tokens))
-	for _, token := range s.cfg.Remote.Tokens {
-		names[strings.ToLower(token.SHA256)] = token.Name
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		name, known := names[HashToken(token)]
+		name, known := s.tokens[HashToken(token)]
 		if !found || !known {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="monobuild"`)
 			writeProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "a valid bearer token is required", nil)
@@ -80,6 +76,23 @@ func (s *Server) listenRemote() (*http.Server, net.Listener, error) {
 		return nil, nil, err
 	}
 	s.remoteURL = "https://" + ln.Addr().String()
-	s.log.Infof("remote clients on %s", s.remoteURL)
-	return &http.Server{Handler: s.authenticate(s.routes()), ReadHeaderTimeout: 10 * time.Second}, ln, nil
+	s.log.Infof("remote clients and web UI on %s", s.remoteURL)
+	return &http.Server{Handler: s.remoteRoutes(), ReadHeaderTimeout: 10 * time.Second}, ln, nil
+}
+
+// remoteRoutes serves the API with bearer tokens and the web UI with a login
+func (s *Server) remoteRoutes() http.Handler {
+	s.tokens = make(map[string]string, len(s.cfg.Remote.Tokens))
+	for _, token := range s.cfg.Remote.Tokens {
+		s.tokens[strings.ToLower(token.SHA256)] = token.Name
+	}
+	s.sessions = newSessions()
+	web := s.webMux()
+	web.HandleFunc("GET /login", s.loginPage)
+	web.HandleFunc("POST /login", s.login)
+	web.HandleFunc("POST /logout", s.logout)
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", s.authenticate(s.routes()))
+	mux.Handle("/", securityHeaders(http.NewCrossOriginProtection().Handler(s.sessions.require(web))))
+	return mux
 }
