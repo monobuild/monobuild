@@ -118,6 +118,7 @@ func TestPrepareTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := append(os.Environ(),
+		"CI=true", // the daemon sets it for the builds; mise must still check the trust
 		"MISE_STATE_DIR="+filepath.Join(home, "state"),
 		"MISE_CONFIG_DIR="+filepath.Join(home, "config"),
 		"MISE_DATA_DIR="+filepath.Join(home, "data"),

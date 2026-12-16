@@ -146,3 +146,17 @@ func TestHistoryAtMaximum(t *testing.T) {
 		t.Fatalf("at maximum:\n%s", buf.String())
 	}
 }
+
+func TestOutputEmpty(t *testing.T) {
+	d, web := startWeb(t)
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["true"]}`))
+	d.events(t, build.ID) // wait for the end
+	if _, body := webBody(t, web+"/builds/"+build.ID+"?configuration=a"); !strings.Contains(body, `<p id="output-empty" class="hint">No output.</p>`) {
+		t.Fatalf("no hint for a configuration without output:\n%s", body)
+	}
+	build = d.create(t, d.workspace(t, `{"label": "a", "commands": ["echo one"]}`))
+	d.events(t, build.ID)
+	if _, body := webBody(t, web+"/builds/"+build.ID+"?configuration=a"); !strings.Contains(body, `id="output-empty" class="hint" hidden`) {
+		t.Fatalf("hint shown for a configuration with output:\n%s", body)
+	}
+}

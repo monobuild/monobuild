@@ -20,6 +20,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -104,6 +105,7 @@ type outputView struct {
 	Lines         []Event // Lines are output and outputTruncated events
 	After         int     // After is the event index for the next poll
 	Live          bool    // Live is set while more output can come
+	Empty         bool    // Empty is set when the configuration ended without output
 }
 
 // buildFor writes a 404 page if there is no build with the path id
@@ -182,6 +184,7 @@ func newOutputView(b *build, configuration string, start int) *outputView {
 		}
 		view.Lines = append(view.Lines, e)
 	}
+	view.Empty = !view.Live && !slices.ContainsFunc(b.events, func(e Event) bool { return e.Configuration == configuration && e.Type == EventOutput })
 	return view
 }
 

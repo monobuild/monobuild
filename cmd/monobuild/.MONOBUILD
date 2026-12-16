@@ -1,7 +1,11 @@
 {
   "commands": [
     "mkdir -p ../../.build",
-    "go build -o ../../.build/monobuild ."
+    "go build -o ../../.build/monobuild .",
+    "echo built .build/monobuild"
+  ],
+  "dependencies": [
+    "prepare"
   ],
   "label": "monobuild",
   "parallel": true

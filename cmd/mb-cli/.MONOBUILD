@@ -1,7 +1,11 @@
 {
   "commands": [
     "mkdir -p ../../.build",
-    "go build -o ../../.build/mb-cli ."
+    "go build -o ../../.build/mb-cli .",
+    "echo built .build/mb-cli"
+  ],
+  "dependencies": [
+    "prepare"
   ],
   "label": "mb-cli",
   "parallel": true

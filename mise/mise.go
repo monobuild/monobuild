@@ -97,7 +97,8 @@ func (t *Tools) Prepare(ctx context.Context, configuration *monobuild.BuildConfi
 func (t *Tools) run(ctx context.Context, dir string, env []string, stderr io.Writer, args ...string) ([]byte, error) {
 	var errOut bytes.Buffer
 	cmd := exec.CommandContext(ctx, t.binary, args...)
-	cmd.Dir, cmd.Env = dir, env
+	// mise trusts every config when CI is set, and the daemon sets CI=true for the build commands
+	cmd.Dir, cmd.Env = dir, slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "CI=") })
 	cmd.Stderr = &errOut
 	if stderr != nil {
 		cmd.Stderr = io.MultiWriter(&errOut, stderr)

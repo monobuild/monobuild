@@ -41,6 +41,7 @@
 <h2 class="title">{{.Configuration}} <span id="output-status">{{template "status" .Status}}</span></h2>
 <p class="meta legend">Lines from stderr are <span class="stderr">highlighted</span>.</p>
 <pre id="output-text" class="output-text">{{template "output-lines" .}}</pre>
+<p id="output-empty" class="hint"{{if not .Empty}} hidden{{end}}>No output.</p>
 {{template "output-poller" .}}
 </section>
 {{end}}
@@ -50,4 +51,4 @@
 
 {{define "output-poller"}}{{if .Live}}<div id="output-poller" hidden hx-get="/builds/{{.BuildID}}/output?configuration={{query .Configuration}}&amp;after={{.After}}" hx-trigger="every 1s" hx-swap="outerHTML"></div>{{end}}{{end}}
 
-{{define "output-more"}}{{if .Lines}}<pre hx-swap-oob="beforeend:#output-text">{{template "output-lines" .}}</pre>{{end}}<span id="output-status" hx-swap-oob="true">{{template "status" .Status}}</span>{{template "output-poller" .}}{{end}}
+{{define "output-more"}}{{if .Lines}}<pre hx-swap-oob="beforeend:#output-text">{{template "output-lines" .}}</pre>{{end}}<span id="output-status" hx-swap-oob="true">{{template "status" .Status}}</span>{{if .Empty}}<p id="output-empty" class="hint" hx-swap-oob="true">No output.</p>{{end}}{{template "output-poller" .}}{{end}}
