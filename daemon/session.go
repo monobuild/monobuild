@@ -78,7 +78,7 @@ func (ss *sessions) remove(id string) {
 // require sends requests without a session to the login page; the login page and static files need no session
 func (ss *sessions) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/static/") {
+		if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/auth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -100,6 +100,7 @@ func (ss *sessions) require(next http.Handler) http.Handler {
 // loginView is the data of the login page
 type loginView struct {
 	Version, Title, User, Error string
+	OIDC                        bool // OIDC shows the button of the OpenID Connect login instead of the token field
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, _ *http.Request) {
@@ -113,17 +114,24 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.renderStatus(w, http.StatusUnauthorized, "login", loginView{Version: s.version, Title: "Log in", Error: "The token is not valid."})
 		return
 	}
+	s.startSession(w, name)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// startSession sets the session cookie. Lax, not Strict: after the OpenID Connect login the browser comes from
+// the issuer, and the redirect to / would not send a Strict cookie. The web UI changes nothing with GET, and
+// CrossOriginProtection checks the POST of the logout.
+func (s *Server) startSession(w http.ResponseWriter, name string) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: s.sessions.create(name), Path: "/",
-		MaxAge: int(sessionLength.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		MaxAge: int(sessionLength.Seconds()), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		s.sessions.remove(cookie.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

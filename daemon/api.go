@@ -164,6 +164,8 @@ type Info struct {
 	WebURL  string `json:"webURL,omitempty"` // WebURL is the address of the web UI; omitted if it is off
 	// RemoteURL is the address for clients on other machines; omitted if it is off
 	RemoteURL string `json:"remoteURL,omitempty"`
+	// TailscaleURL is the web UI on the tailnet; omitted if it is off
+	TailscaleURL string `json:"tailscaleURL,omitempty"`
 }
 
 // Problem is an RFC 9457 error response

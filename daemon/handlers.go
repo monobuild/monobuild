@@ -49,7 +49,10 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL})
+	s.mu.Lock()
+	tailscaleURL := s.tailscaleURL // set later: the Tailscale listener starts in the background
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, TailscaleURL: tailscaleURL})
 }
 
 // maxRequestBytes limits the JSON of a new build; the file list of an upload workspace is the large part.

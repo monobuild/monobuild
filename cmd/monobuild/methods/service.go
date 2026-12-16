@@ -59,6 +59,7 @@ func ServiceStatus(configPath string) error {
 		fmt.Println("daemon: not reachable at", cfg.Socket)
 		return err
 	}
-	fmt.Printf("daemon: version %s, web UI %s, remote clients %s\n", info.Version, cmp.Or(info.WebURL, "off"), cmp.Or(info.RemoteURL, "off"))
+	fmt.Printf("daemon: version %s, web UI %s, remote clients %s, tailnet web UI %s\n",
+		info.Version, cmp.Or(info.WebURL, "off"), cmp.Or(info.RemoteURL, "off"), cmp.Or(info.TailscaleURL, "off"))
 	return err
 }

@@ -67,7 +67,7 @@ func TestWebLogin(t *testing.T) {
 
 	resp, _ := browse(t, client, http.MethodPost, address+"/login", url.Values{"token": {token}}, nil)
 	cookie := sessionOf(t, resp)
-	if resp.StatusCode != http.StatusSeeOther || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.MaxAge != 12*3600 {
+	if resp.StatusCode != http.StatusSeeOther || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 12*3600 {
 		t.Fatalf("login: %d, cookie %+v", resp.StatusCode, cookie)
 	}
 	withCookie := map[string]string{"Cookie": cookie.Name + "=" + cookie.Value}

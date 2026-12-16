@@ -144,6 +144,19 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       directory: ""                             # default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history
     web:
       listen: 127.0.0.1:7781                    # localhost address of the web UI, without login; default: off
+      oidc:                                     # OpenID Connect login of the web UI on the remote and the Tailscale listener; default: token login
+        issuer: https://id.example.com          # https (http only for localhost)
+        clientID: monobuild
+        clientSecretFile: ~/.config/monobuild/oidc-secret   # mode 0600; leave it out for a public client
+        redirectURL: https://build.example.com:7780/auth/callback   # /auth/callback of the remote listener; needed with remote.listen
+        group: monobuild                        # the groups claim must contain it; default monobuild; "" lets each user of the issuer in
+        scopes: [openid, email, profile, groups]   # default
+      tailscale:                                # the web UI on the tailnet, HTTPS with a Tailscale certificate
+        enabled: false
+        hostname: ""                            # name of the node in the tailnet; must be set when enabled, there is no default
+        dir: ""                                 # state of the node; default: tailscale next to the default history directory
+        authKeyFile: ""                         # auth key for the first start (mode 0600); default: the log shows a login URL
+        auth: owner                             # owner: only the Tailscale user who owns the node; oidc: web.oidc
     queue:
       runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
     uploads:
@@ -169,10 +182,12 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 
-The web UI shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. `monobuild daemon status` shows its addresses. There are two ways to reach it:
+The web UI shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. `monobuild daemon status` shows its addresses. There are these ways to reach it:
 
 - `web.listen`: plain HTTP on a localhost address, without login, for the user of this machine. Other addresses are refused, and the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
-- `remote.listen`: the remote listener also serves the web UI, over TLS. You log in with a token from `remote.tokens`; the session lasts 12 hours, or until you log out or the daemon restarts. The session cookie is `Secure`, `HttpOnly` and `SameSite=Strict`, and the daemon refuses cross-origin form posts.
+- `remote.listen`: the remote listener also serves the web UI, over TLS. You log in with a token from `remote.tokens`; the session lasts 12 hours, or until you log out or the daemon restarts. The session cookie is `Secure`, `HttpOnly` and `SameSite=Lax` (Lax, because after an OpenID Connect login the browser comes from the identity provider; the web UI changes nothing with GET requests), and the daemon refuses cross-origin form posts.
+- `web.oidc`: with this, the remote listener logs users in to the web UI with OpenID Connect (authorization code flow with PKCE) instead of the token; the API keeps its bearer tokens. A user must have `web.oidc.group` in the `groups` claim of the ID token or of the userinfo endpoint. Register `redirectURL` at the identity provider, and for the Tailscale listener also `https://<node name>.<tailnet>.ts.net/auth/callback`. The daemon reads the configuration of the identity provider at the first login, so it starts also while the provider cannot be reached; the login then shows an error. Every user that logs in can see all builds and their output; the web UI cannot start or cancel builds.
+- `web.tailscale`: the daemon joins your tailnet as its own node (`hostname`, which you must set) and serves the web UI over HTTPS on port 443, with a certificate from Tailscale (turn on MagicDNS and HTTPS certificates in the tailnet). It does not serve the API. With `auth: owner`, only the Tailscale user who owns the node gets in, without a login page; a tagged node has no owner and is refused. With `auth: oidc`, users log in with `web.oidc`. At the first start without `authKeyFile` the daemon log shows a login URL; the builds over the socket do not wait for it. The state of the node in `dir` is its identity in the tailnet: keep it like a private key.
 
 #### Secrets
 

@@ -59,15 +59,20 @@ func samePath(configured, workspace, workspaceType string) bool {
 }
 
 // readEnvFile reads KEY=VALUE lines; empty lines and lines that start with # are ignored, values are taken as they are
-func readEnvFile(path string) (env, values []string, err error) {
+// readPrivateFile reads a file that only its owner may read
+func readPrivateFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return nil, nil, fmt.Errorf("%s: other users can read it: run chmod 600 %s", path, path)
+		return nil, fmt.Errorf("%s: other users can read it: run chmod 600 %s", path, path)
 	}
-	content, err := os.ReadFile(path)
+	return os.ReadFile(path)
+}
+
+func readEnvFile(path string) (env, values []string, err error) {
+	content, err := readPrivateFile(path)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -101,7 +101,9 @@ type QueueConfig struct {
 
 // WebConfig configures the web UI
 type WebConfig struct {
-	Listen string `yaml:"listen"` // Listen is the localhost address of the web UI, for example 127.0.0.1:7781; empty means off
+	Listen    string          `yaml:"listen"` // Listen is the localhost address of the web UI, for example 127.0.0.1:7781; empty means off
+	OIDC      *OIDCConfig     `yaml:"oidc"`   // OIDC is the login of the web UI on the remote and the Tailscale listener; nil: token login
+	Tailscale TailscaleConfig `yaml:"tailscale"`
 }
 
 // HistoryConfig configures the build history on disk
@@ -238,6 +240,9 @@ func (cfg *Config) setDefaults() error {
 	cfg.Socket = expandHome(cfg.Socket, home)
 	cfg.History.Directory = expandHome(cfg.History.Directory, home)
 	cfg.Uploads.Directory = expandHome(cfg.Uploads.Directory, home)
+	if err := cfg.Web.checkWeb(cfg.Remote.Listen, home); err != nil {
+		return err
+	}
 	for i, secrets := range cfg.Secrets {
 		if secrets.Path == "" || secrets.File == "" {
 			return fmt.Errorf("secrets[%d]: path and file must be set", i)

@@ -124,13 +124,17 @@ func (s *Server) remoteRoutes() http.Handler {
 		s.tokens[strings.ToLower(token.SHA256)] = token.Name
 		s.roles[token.Name] = cmp.Or(token.Role, RoleBuild)
 	}
-	s.sessions = newSessions()
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", s.authenticate(s.routes()))
+	if s.oidc != nil { // the OpenID Connect login replaces the token login of the web UI
+		ui, _ := s.oidcRoutes(s.cfg.Web.OIDC.RedirectURL) // fails only without s.oidc
+		mux.Handle("/", ui)
+		return mux
+	}
 	web := s.webMux()
 	web.HandleFunc("GET /login", s.loginPage)
 	web.HandleFunc("POST /login", s.login)
 	web.HandleFunc("POST /logout", s.logout)
-	mux := http.NewServeMux()
-	mux.Handle("/v1/", s.authenticate(s.routes()))
 	mux.Handle("/", securityHeaders(http.NewCrossOriginProtection().Handler(s.sessions.require(web))))
 	return mux
 }

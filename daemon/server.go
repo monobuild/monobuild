@@ -33,6 +33,7 @@ import (
 	"github.com/monobuild/monobuild/mise"
 	"github.com/sirupsen/logrus"
 	"gocloud.dev/blob"
+	"tailscale.com/tsnet"
 )
 
 const (
@@ -49,12 +50,15 @@ type Server struct {
 	store   *store // store keeps the history; nil if it is disabled
 	webURL  string // webURL is the address of the web UI; empty if it is off
 	// remoteURL is the address for remote clients; empty if it is off
-	remoteURL string
-	uploads   *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
-	artifacts *blob.Bucket      // artifacts keeps the artifacts; nil without history
-	tokens    map[string]string // tokens maps token hashes to names; set with the remote listener
-	roles     map[string]string // roles maps token names to roles; set with the remote listener
-	sessions  *sessions         // sessions are the web UI logins on the remote listener
+	remoteURL    string
+	uploads      *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
+	artifacts    *blob.Bucket      // artifacts keeps the artifacts; nil without history
+	tokens       map[string]string // tokens maps token hashes to names; set with the remote listener
+	sessions     *sessions         // sessions are the web UI logins on the remote and the Tailscale listener
+	oidc         *oidcProvider     // oidc is the OpenID Connect login of the web UI; nil without web.oidc
+	tailscale    *tsnet.Server     // tailscale is the node of the Tailscale listener; nil without it
+	tailscaleURL string            // tailscaleURL is the web UI on the tailnet; set with the Tailscale listener
+	roles        map[string]string // roles maps token names to roles; set with the remote listener
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines
@@ -153,6 +157,13 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer cancelBuilds()
 	s.ctx = buildCtx
 
+	s.sessions = newSessions()
+	if s.cfg.Web.OIDC != nil {
+		if s.oidc, err = newOIDCProvider(ctx, *s.cfg.Web.OIDC); err != nil {
+			_ = ln.Close()
+			return err
+		}
+	}
 	servers := []*http.Server{{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}}
 	listeners := []net.Listener{ln}
 	for _, open := range []func() (*http.Server, net.Listener, error){s.listenWeb, s.listenRemote} {
@@ -168,18 +179,49 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}
 
-	served := make(chan error, len(servers))
+	served := make(chan error, len(servers)+1)
 	for i, srv := range servers {
 		go func() { served <- srv.Serve(listeners[i]) }()
 	}
+	var tailnet *http.Server
+	if s.cfg.Web.Tailscale.Enabled {
+		go func() { // in the background: without state, Up waits until someone opens the login URL
+			srv, l, err := s.listenTailscale(ctx)
+			if err != nil {
+				served <- err
+				return
+			}
+			s.mu.Lock()
+			if s.shuttingDown {
+				s.mu.Unlock()
+				_ = l.Close()
+				return
+			}
+			tailnet = srv
+			s.mu.Unlock()
+			served <- srv.Serve(l)
+		}()
+	}
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.tailscale != nil {
+			_ = s.tailscale.Close()
+		}
+	}()
 	select {
 	case err := <-served:
-		return err
+		if ctx.Err() == nil {
+			return err
+		}
 	case <-ctx.Done():
 	}
 
 	s.mu.Lock()
 	s.shuttingDown = true
+	if tailnet != nil {
+		servers = append(servers, tailnet)
+	}
 	s.mu.Unlock()
 	cancelBuilds()
 	waitCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)

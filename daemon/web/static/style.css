@@ -80,6 +80,7 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
   transition: background var(--dur-fast) var(--ease-out);
 }
 .button:hover { background: var(--surface-alt); }
+a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 #history .button { margin-top: var(--space-4); }
 
 /* Status badges: always text plus color */

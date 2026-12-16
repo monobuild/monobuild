@@ -2,12 +2,17 @@
 <section class="card login">
 <p class="kicker">Build daemon</p>
 <h1 class="title">Log in</h1>
-<form method="post" action="/login" hx-boost="false" class="login-form">
+{{if .OIDC}}<div class="login-form">
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<a class="button" href="/auth/login" hx-boost="false">Log in with single sign-on</a>
+<p class="hint">You log in at the identity provider of this daemon.</p>
+</div>
+{{else}}<form method="post" action="/login" hx-boost="false" class="login-form">
 <label for="token">Token</label>
 <input id="token" name="token" type="password" autocomplete="current-password" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="token-error"{{end}}>
 {{with .Error}}<p id="token-error" class="error">{{.}}</p>{{end}}
 <button type="submit" class="button">Log in</button>
 <p class="hint">Use the token that <span class="mono">monobuild daemon token</span> created for you.</p>
-</form>
+</form>{{end}}
 </section>
 {{template "page-end" .}}{{end}}
