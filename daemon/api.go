@@ -125,6 +125,7 @@ type Event struct {
 // Info is the daemon resource
 type Info struct {
 	Version string `json:"version"`
+	WebURL  string `json:"webURL,omitempty"` // WebURL is the address of the web UI; omitted if it is off
 }
 
 // Problem is an RFC 9457 error response

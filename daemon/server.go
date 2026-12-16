@@ -46,6 +46,7 @@ type Server struct {
 	log     *logrus.Entry
 	useMise bool
 	store   *store // store keeps the history; nil if it is disabled
+	webURL  string // webURL is the address of the web UI; empty if it is off
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines
@@ -105,9 +106,18 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer cancelBuilds()
 	s.ctx = buildCtx
 
+	webSrv, webLn, err := s.listenWeb()
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
-	served := make(chan error, 1)
+	served := make(chan error, 2)
 	go func() { served <- srv.Serve(ln) }()
+	if webSrv != nil {
+		go func() { served <- webSrv.Serve(webLn) }()
+	}
 	select {
 	case err := <-served:
 		return err
@@ -127,7 +137,11 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancelShutdown()
-	return srv.Shutdown(shutdownCtx)
+	var webErr error
+	if webSrv != nil {
+		webErr = webSrv.Shutdown(shutdownCtx)
+	}
+	return errors.Join(srv.Shutdown(shutdownCtx), webErr)
 }
 
 // pruneInterval is how often old builds are deleted from the history

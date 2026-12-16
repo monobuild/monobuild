@@ -38,7 +38,7 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version})
+	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL})
 }
 
 func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {

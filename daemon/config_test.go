@@ -65,3 +65,13 @@ func TestLoadConfigHistoryDefaults(t *testing.T) {
 		t.Fatalf("got %+v", cfg.History)
 	}
 }
+
+func TestLoadConfigWebListen(t *testing.T) {
+	if _, err := LoadConfig(writeConfig(t, "web:\n  listen: \"7781\"\n")); err == nil {
+		t.Fatal("expected error for an address without host")
+	}
+	cfg, err := LoadConfig(writeConfig(t, "web:\n  listen: 127.0.0.1:7781\n"))
+	if err != nil || cfg.Web.Listen != "127.0.0.1:7781" {
+		t.Fatalf("got %+v, %v", cfg.Web, err)
+	}
+}

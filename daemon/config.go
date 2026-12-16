@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,6 +42,12 @@ type Config struct {
 	MaxOutputBytes int64             `yaml:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
 	Mise           MiseConfig        `yaml:"mise"`
 	History        HistoryConfig     `yaml:"history"`
+	Web            WebConfig         `yaml:"web"`
+}
+
+// WebConfig configures the web UI
+type WebConfig struct {
+	Listen string `yaml:"listen"` // Listen is the TCP address of the web UI, for example 127.0.0.1:7781; empty means off
 }
 
 // HistoryConfig configures the build history on disk
@@ -127,6 +134,11 @@ func (cfg *Config) setDefaults() error {
 		return errors.New("maxBuilds, timeout, maxOutputBytes and history.days must not be negative")
 	}
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
+	if cfg.Web.Listen != "" {
+		if _, _, err := net.SplitHostPort(cfg.Web.Listen); err != nil {
+			return fmt.Errorf("web.listen: %w", err)
+		}
+	}
 	if cfg.History.Directory == "" {
 		var err error
 		if cfg.History.Directory, err = DefaultHistoryDirectory(); err != nil {

@@ -57,7 +57,7 @@ var statusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "show whether the daemon service is installed and running",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return methods.ServiceStatus()
+		return methods.ServiceStatus(viper.GetString("daemon-config"))
 	},
 }
 

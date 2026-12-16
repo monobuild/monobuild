@@ -2,10 +2,13 @@ package methods
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/monobuild/monobuild/daemon"
 	"github.com/monobuild/monobuild/service"
 )
 
@@ -43,9 +46,22 @@ func UninstallService() error {
 	return nil
 }
 
-// ServiceStatus prints whether the daemon service is installed and running
-func ServiceStatus() error {
+// ServiceStatus prints whether the daemon service is installed and running, and what the daemon reports
+func ServiceStatus(configPath string) error {
 	status, err := service.Status()
-	fmt.Println(cmp.Or(status, "unknown"))
+	fmt.Println("service:", cmp.Or(status, "unknown"))
+	cfg, cfgErr := daemon.LoadConfig(configPath)
+	if cfgErr != nil {
+		return errors.Join(err, cfgErr)
+	}
+	info, infoErr := daemon.NewClient(cfg.Socket).Info(context.Background())
+	switch {
+	case infoErr != nil:
+		fmt.Println("daemon: not reachable at", cfg.Socket)
+	case info.WebURL != "":
+		fmt.Printf("daemon: version %s, web UI %s\n", info.Version, info.WebURL)
+	default:
+		fmt.Printf("daemon: version %s, web UI off\n", info.Version)
+	}
 	return err
 }
