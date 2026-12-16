@@ -16,13 +16,24 @@
 <section class="card">
 <p class="kicker">{{if .Days}}Last {{.Days}} days{{else}}Last 10 minutes, the history is off{{end}}</p>
 <h2 class="title">History</h2>
+<form class="filter" method="get" action="/" hx-get="/fragments/history" hx-target="#history" hx-swap="outerHTML" hx-trigger="change" hx-push-url="true">
+<label>Workspace <select name="workspace">
+<option value="">All</option>
+{{range .Workspaces}}<option value="{{.}}"{{if eq . $.Workspace}} selected{{end}}>{{.}}</option>{{end}}
+</select></label>
+<label>Status <select name="status">
+<option value="">All</option>
+{{range .Statuses}}<option value="{{.}}"{{if eq . $.Status}} selected{{end}}>{{.}}</option>{{end}}
+</select></label>
+<noscript><button type="submit" class="button">Filter</button></noscript>
+</form>
 {{template "history" .}}
 </section>
 {{end}}
 
 {{define "history"}}
 <div id="history" hx-get="{{.Link "/fragments/history" .Page}}" hx-trigger="every 5s" hx-swap="outerHTML">
-{{if .History}}{{template "build-table" .History}}{{else}}<p class="empty">No finished builds.</p>{{end}}
+{{if .History}}{{template "build-table" .History}}{{else if .Filtered}}<p class="empty">No finished build matches the filter.</p>{{else}}<p class="empty">No finished builds.</p>{{end}}
 {{if gt .Pages 1}}<nav class="pager" aria-label="History pages">
 {{if gt .Page 1}}{{template "page-link" (pageLink . (add .Page -1) "Newer")}}{{end}}
 <span class="meta">Page {{.Page}} of {{.Pages}}</span>
@@ -44,7 +55,7 @@
 <td class="mono">{{.Limit}}</td>
 <td class="mono">{{datetime .CreatedAt}}</td>
 <td class="mono">{{duration .StartedAt .FinishedAt}}</td>
-<td>{{with .Artifacts}}<a href="/builds/{{$b.ID}}#artifacts" class="mono">{{len .}} {{if eq (len .) 1}}file{{else}}files{{end}} · {{bytes (artifactBytes .)}}</a>{{else}}<span class="meta">none</span>{{end}}</td>
+<td>{{with .Artifacts}}<a href="/builds/{{$b.ID}}#artifacts" class="mono nowrap">{{len .}} {{if eq (len .) 1}}file{{else}}files{{end}} · {{bytes (artifactBytes .)}}</a>{{else}}<span class="meta">none</span>{{end}}</td>
 </tr>{{end}}
 </tbody>
 </table>

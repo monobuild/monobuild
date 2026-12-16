@@ -156,7 +156,7 @@ func TestHistoryPages(t *testing.T) {
 	if !strings.Contains(body, plain.ID) || !strings.Contains(body, withArtifact.ID) {
 		t.Fatalf("page after the last page:\n%s", body)
 	}
-	if !strings.Contains(body, `href="/builds/`+withArtifact.ID+`#artifacts" class="mono">1 file · 2 bytes</a>`) || !strings.Contains(body, `<span class="meta">none</span>`) {
+	if !strings.Contains(body, `href="/builds/`+withArtifact.ID+`#artifacts" class="mono nowrap">1 file · 2 bytes</a>`) || !strings.Contains(body, `<span class="meta">none</span>`) {
 		t.Fatalf("artifacts column:\n%s", body)
 	}
 }
@@ -175,3 +175,40 @@ func TestOutputEmpty(t *testing.T) {
 	}
 }
 
+func TestHistoryFilter(t *testing.T) {
+	d, web := startWeb(t)
+	okDir := d.workspace(t, `{"label": "a"}`)
+	failDir := d.workspace(t, `{"label": "a", "commands": ["exit 1"]}`)
+	ok := d.create(t, okDir)
+	d.events(t, ok.ID)
+	failed := d.create(t, failDir)
+	d.events(t, failed.ID)
+	okDir, failDir = ok.Workspace.Path, failed.Workspace.Path // the daemon resolves links in the path
+
+	_, body := webBody(t, web+"/")
+	if !strings.Contains(body, `<option value="`+okDir+`">`) || !strings.Contains(body, `<option value="failed">`) {
+		t.Fatalf("filter options missing:\n%s", body)
+	}
+	for query, want := range map[string]string{
+		"status=failed":                         failed.ID,
+		"status=succeeded":                      ok.ID,
+		"workspace=" + url.QueryEscape(failDir): failed.ID,
+	} {
+		_, body := webBody(t, web+"/fragments/history?"+query)
+		other := ok.ID
+		if want == ok.ID {
+			other = failed.ID
+		}
+		if !strings.Contains(body, want) || strings.Contains(body, other) {
+			t.Errorf("%s: want only %s:\n%s", query, want, body)
+		}
+	}
+	_, body = webBody(t, web+"/fragments/history?status=succeeded&workspace="+url.QueryEscape(failDir))
+	if !strings.Contains(body, "No finished build matches the filter.") {
+		t.Errorf("empty filter result:\n%s", body)
+	}
+	_, body = webBody(t, web+"/?status=failed")
+	if !strings.Contains(body, `<option value="failed" selected>`) || !strings.Contains(body, `hx-get="/fragments/history?page=1&amp;status=failed"`) {
+		t.Errorf("the page does not keep the filter:\n%s", body)
+	}
+}

@@ -81,6 +81,9 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 }
 .button:hover { background: var(--surface-alt); }
 a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.filter { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-4); }
+.filter label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+.filter select { font: inherit; color: var(--text-primary); background: var(--surface-card); border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); min-height: 40px; max-width: 40ch; }
 .pager { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
 
 /* Status badges: always text plus color */
@@ -181,3 +184,4 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.nowrap { white-space: nowrap; }

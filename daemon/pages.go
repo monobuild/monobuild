@@ -54,29 +54,52 @@ const historyPageSize = 50
 // overviewView is the data of the overview page and its fragments
 type overviewView struct {
 	Running        []Build
-	History        []Build // History is one page of finished builds, newest first
-	Page, Pages    int     // Page is the shown history page, from 1; Pages is the number of pages, at least 1
-	Days           int     // Days is the history length; 0 if the history is off
+	History        []Build  // History is one page of finished builds that match the filter, newest first
+	Page, Pages    int      // Page is the shown history page, from 1; Pages is the number of pages, at least 1
+	Workspace      string   // Workspace filters the history by workspace path; empty for all
+	Status         Status   // Status filters the history by status; empty for all
+	Workspaces     []string // Workspaces are the workspace paths in the history, for the filter
+	Statuses       []Status // Statuses are the statuses of finished builds, for the filter
+	Days           int      // Days is the history length; 0 if the history is off
 	Version, Title string
 	User           string // User is the token name of a remote session; empty on the local web listener
 }
 
 func (s *Server) overview(r *http.Request) overviewView {
-	history := s.matching(listQuery{statuses: []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded}})
+	finished := []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded}
+	all := s.matching(listQuery{statuses: finished})
+	workspaces := make([]string, 0, len(all))
+	for _, b := range all {
+		workspaces = append(workspaces, b.Workspace.Path)
+	}
+	slices.Sort(workspaces)
+	query := r.URL.Query()
+	status := Status(query.Get("status"))
+	if !slices.Contains(finished, status) {
+		status = ""
+	}
+	workspace := query.Get("workspace")
+	history := slices.DeleteFunc(all, func(b Build) bool {
+		return (workspace != "" && b.Workspace.Path != workspace) || (status != "" && b.Status != status)
+	})
 	pages := max(1, (len(history)+historyPageSize-1)/historyPageSize)
-	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	page, err := strconv.Atoi(query.Get("page"))
 	if err != nil || page < 1 {
 		page = 1
 	}
 	page = min(page, pages) // a page that the history removed shows the last page
 	start := (page - 1) * historyPageSize
 	view := overviewView{
-		Running: s.page(listQuery{statuses: []Status{StatusQueued, StatusRunning}, limit: maxPageSize}).Items,
-		History: history[start:min(start+historyPageSize, len(history))],
-		Page:    page,
-		Pages:   pages,
-		Version: s.version,
-		Title:   "Builds",
+		Running:    s.page(listQuery{statuses: []Status{StatusQueued, StatusRunning}, limit: maxPageSize}).Items,
+		History:    history[start:min(start+historyPageSize, len(history))],
+		Page:       page,
+		Pages:      pages,
+		Workspace:  workspace,
+		Status:     status,
+		Workspaces: slices.Compact(workspaces),
+		Statuses:   finished,
+		Version:    s.version,
+		Title:      "Builds",
 	}
 	view.User, _ = clientName(r.Context())
 	if s.store != nil {
@@ -85,9 +108,22 @@ func (s *Server) overview(r *http.Request) overviewView {
 	return view
 }
 
-// Link is the address of a history page
+// Filtered is set if a filter is active
+func (v overviewView) Filtered() bool {
+	return v.Workspace != "" || v.Status != ""
+}
+
+// Link is the address of a history page with the filter of v
 func (v overviewView) Link(path string, page int) string {
-	return path + "?page=" + strconv.Itoa(page)
+	query := url.Values{}
+	if v.Workspace != "" {
+		query.Set("workspace", v.Workspace)
+	}
+	if v.Status != "" {
+		query.Set("status", string(v.Status))
+	}
+	query.Set("page", strconv.Itoa(page))
+	return path + "?" + query.Encode()
 }
 
 // pageLinkView is the data of a pager link
