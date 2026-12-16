@@ -20,6 +20,8 @@ Within `$GOPATH/src/github.com/monobuild/monobuild` you should be able to run a 
 
 You can run the tests by calling `go test ./...`
 
+`make e2e` (`scripts/e2e-remote.sh`) builds the binary and starts two daemons on this machine: one with the socket and the local web UI, one with the TLS remote listener, tokens with roles, secrets and artifacts. It checks uploads, masking, roles, artifacts and both web UIs, and removes everything at the end. It needs `openssl`, `curl` and `jq`, and the ports 7791 and 7792 (change them with `MONOBUILD_E2E_WEB` and `MONOBUILD_E2E_REMOTE`).
+
 ## Deployment
 
 You can download the binary from the releases page or use the deb package to install it on a Debian system.
@@ -188,9 +190,7 @@ With `remote.listen` the daemon also accepts clients from other machines, over T
 
 Over the remote listener the daemon does not build directories on its own machine (`localPath`): the client uploads its workspace. The client lists the files (in a git repository the files that git does not ignore, else all files except `.git` and `.jj`), and sends their SHA-256 hashes with the build; then it uploads only the files that the daemon does not have yet. Symbolic links and other special files are not uploaded; the client names them. The daemon keeps one directory per token name and client directory, so the files that builds make (for example dependencies or caches) stay for the next build; files that you delete on the client are deleted there too. The daemon removes a directory that no build used for `uploads.days` days (default 30), and file contents that no directory uses.
 
-Risks of the remote listener:
-
-- A token is the same as a shell on the daemon machine as the daemon user: the build commands run there. Give tokens only to people that you trust with that access, and keep them like an SSH private key.
+Limits: a file larger than `uploads.maxFileBytes` gets `413` with the code `FILE_TOO_LARGE`; the client sends the size first, so the daemon refuses before the content goes over the network. When, and keep them like an SSH private key.
 - For uploaded workspaces the daemon trusts their mise configuration files automatically, as if you had run `mise trust`. A mise configuration can run commands (for example hooks, tasks and `env._.source`), so this gives no extra protection; it is the same trust as above. On the local socket an untrusted mise configuration still stops the build.
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them.
