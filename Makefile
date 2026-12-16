@@ -25,10 +25,8 @@ snapshot: ## Create snapshot build
 release: ## Create release build
 	goreleaser --clean
 
-build: ## build the binaries monobuild (daemon) and mb-cli (client) to .build folder
-	-rm -f .build/monobuild .build/mb-cli
-	go build -o ".build/monobuild" ./cmd/monobuild
-	go build -o ".build/mb-cli" ./cmd/mb-cli
+build: ## build with mb-cli, the same as a local mb-cli run; the markers write monobuild and mb-cli to .build
+	go run ./cmd/mb-cli
 
 install: build ## install the binaries to $GOPATH/bin
 	cp .build/monobuild ${GOPATH}/bin/monobuild
