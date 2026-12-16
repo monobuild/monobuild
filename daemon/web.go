@@ -30,13 +30,12 @@ func (s *Server) webRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 	mux.HandleFunc("GET /{$}", s.overviewPage)
+	mux.HandleFunc("GET /fragments/running", s.runningFragment)
+	mux.HandleFunc("GET /fragments/history", s.historyFragment)
+	mux.HandleFunc("GET /builds/{id}", s.buildPage)
+	mux.HandleFunc("GET /builds/{id}/summary", s.summaryFragment)
+	mux.HandleFunc("GET /builds/{id}/output", s.outputFragment)
 	return securityHeaders(mux)
-}
-
-// overviewPage is a placeholder until the pages exist
-func (s *Server) overviewPage(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte("<!DOCTYPE html><title>monobuild</title><h1>monobuild</h1>\n"))
 }
 
 // securityHeaders allows only resources from the daemon itself and no framing

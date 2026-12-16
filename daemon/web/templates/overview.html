@@ -1,0 +1,39 @@
+{{define "overview"}}{{template "page-start" .}}
+<h1 class="headline">Builds</h1>
+{{template "running" .}}
+{{template "history" .}}
+{{template "page-end" .}}{{end}}
+
+{{define "running"}}
+<section id="running" class="card" hx-get="/fragments/running" hx-trigger="every 2s" hx-swap="outerHTML">
+<p class="kicker">Now</p>
+<h2 class="title">Running and queued</h2>
+{{if .Running}}{{template "build-table" .Running}}{{else}}<p class="empty">No build is running.</p>{{end}}
+</section>
+{{end}}
+
+{{define "history"}}
+<section id="history" class="card" hx-get="/fragments/history?limit={{.HistoryLimit}}" hx-trigger="every 5s" hx-swap="outerHTML">
+<p class="kicker">{{if .Days}}Last {{.Days}} days{{else}}Last 10 minutes, the history is off{{end}}</p>
+<h2 class="title">History</h2>
+{{if .History}}{{template "build-table" .History}}{{else}}<p class="empty">No finished builds.</p>{{end}}
+{{if .HasMore}}<button type="button" class="button" hx-get="/fragments/history?limit={{.NextLimit}}" hx-target="#history" hx-swap="outerHTML">Show more</button>{{end}}
+</section>
+{{end}}
+
+{{define "build-table"}}
+<div class="table-scroll">
+<table class="builds">
+<thead><tr><th scope="col">Status</th><th scope="col">Workspace</th><th scope="col">Limit</th><th scope="col">Created</th><th scope="col">Duration</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+<td>{{template "status" .Status}}</td>
+<td><a href="/builds/{{.ID}}">{{.Workspace.Path}}</a></td>
+<td class="mono">{{.Limit}}</td>
+<td class="mono">{{datetime .CreatedAt}}</td>
+<td class="mono">{{duration .StartedAt .FinishedAt}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+</div>
+{{end}}

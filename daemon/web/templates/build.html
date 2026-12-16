@@ -1,0 +1,48 @@
+{{define "build"}}{{template "page-start" .}}
+<p class="breadcrumb"><a href="/">Builds</a></p>
+{{template "summary" .}}
+{{if .Output}}{{template "output" .Output}}{{else}}<p class="hint">Select a configuration in the graph to see its output.</p>{{end}}
+{{template "page-end" .}}{{end}}
+
+{{define "summary"}}
+<section id="summary" class="card"{{if .Live}} hx-get="/builds/{{.Build.ID}}/summary?configuration={{query .Selected}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+<p class="kicker">Build <span class="mono">{{.Build.ID}}</span></p>
+<h1 class="headline workspace">{{.Build.Workspace.Path}}</h1>
+<p class="status-line">{{template "status" .Build.Status}}
+<span class="meta">created {{datetime .Build.CreatedAt}}{{with .Build.StartedAt}} · started {{datetime .}}{{end}}{{with .Build.FinishedAt}} · finished {{datetime .}}{{end}}{{if .Build.StartedAt}} · {{duration .Build.StartedAt .Build.FinishedAt}}{{end}}{{with .Build.Limit}} · limit {{.}}{{end}}</span></p>
+{{with .Build.Error}}<p class="error">{{.}}</p>{{end}}
+{{template "graph" .Graph}}
+</section>
+{{end}}
+
+{{define "graph"}}
+<div class="graph-scroll">
+<svg class="graph" width="{{.Width}}" height="{{.Height}}" viewBox="0 0 {{.Width}} {{.Height}}" role="group" aria-label="Build graph" hx-boost="false">
+{{range .Columns}}<text class="column-label" x="{{.X}}" y="20">{{.Label}}</text>
+{{end}}{{range .Edges}}<path class="edge" d="{{.}}"/>
+{{end}}{{$w := .NodeWidth}}{{$h := .NodeHeight}}{{range .Nodes}}<a href="{{.Href}}" class="node status-{{.Status}}{{if .Selected}} selected{{end}}" aria-label="{{.Full}}: {{.Status}}">
+<title>{{.Full}} ({{.Status}}){{with .Error}}: {{.}}{{end}}</title>
+<rect x="{{.X}}" y="{{.Y}}" width="{{$w}}" height="{{$h}}" rx="10"/>
+<text class="node-label" x="{{.TextX}}" y="{{.LabelY}}">{{.Label}}</text>
+<text class="node-status" x="{{.TextX}}" y="{{.StatusY}}">{{.Status}}</text>
+</a>
+{{end}}</svg>
+</div>
+{{end}}
+
+{{define "output"}}
+<section id="output" class="card output">
+<p class="kicker">Output</p>
+<h2 class="title">{{.Configuration}} <span id="output-status">{{template "status" .Status}}</span></h2>
+<p class="meta legend">Lines from stderr are <span class="stderr">highlighted</span>.</p>
+<pre id="output-text" class="output-text">{{template "output-lines" .}}</pre>
+{{template "output-poller" .}}
+</section>
+{{end}}
+
+{{define "output-lines"}}{{range .Lines}}{{if eq .Type "output"}}<span class="{{.Stream}}">{{.Data}}</span>{{else}}<span class="truncated">[output truncated at the limit]
+</span>{{end}}{{end}}{{end}}
+
+{{define "output-poller"}}{{if .Live}}<div id="output-poller" hidden hx-get="/builds/{{.BuildID}}/output?configuration={{query .Configuration}}&amp;after={{.After}}" hx-trigger="every 1s" hx-swap="outerHTML"></div>{{end}}{{end}}
+
+{{define "output-more"}}{{if .Lines}}<pre hx-swap-oob="beforeend:#output-text">{{template "output-lines" .}}</pre>{{end}}<span id="output-status" hx-swap-oob="true">{{template "status" .Status}}</span>{{template "output-poller" .}}{{end}}

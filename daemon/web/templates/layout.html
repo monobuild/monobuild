@@ -1,0 +1,31 @@
+{{define "page-start"}}<!DOCTYPE html>
+<html lang="en" data-theme="informatik">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+<title>{{.Title}} · monobuild</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/mode.js"></script>
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-boost="true">
+<header class="site-header">
+<div class="container header-row">
+<a class="brand" href="/">monobuild</a>
+<span class="meta">build daemon {{.Version}}</span>
+<button type="button" id="mode-toggle" class="button" aria-pressed="false">Dark mode</button>
+</div>
+</header>
+<main class="container">
+{{end}}
+
+{{define "page-end"}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "status"}}<span class="badge status-{{.}}">{{.}}</span>{{end}}
