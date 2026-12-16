@@ -1,7 +1,7 @@
 {
   "commands": [
     "mkdir -p ../../.build",
-    "go build -o ../../.build/mb-cli main.go"
+    "go build -o ../../.build/mb-cli ."
   ],
   "label": "mb-cli",
   "parallel": true
