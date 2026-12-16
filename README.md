@@ -65,7 +65,7 @@ A valid sample (`monobuild init` writes one like it):
       "label": "main"
     }
 
-Markers were YAML before. `monobuild migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `monobuild migrate`.
+Markers were YAML before. `monobuild migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `monobuild migrate`. `monobuild migrate` and `monobuild daemon migrate` are temporary: a later release removes them, together with the YAML dependency. Convert your files before then.
 
 ### Customization
 
@@ -249,7 +249,7 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`remote.tokens[].role`|`build`|read, build (default) or admin|
 |`remote.tokens[].sha256`|`3f1c...`|the hash of the token; the daemon keeps only the hash|
 
-The configuration was YAML (`daemon.yaml`) before. `monobuild daemon migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild daemon install --daemon-config .../daemon.json` again.
+The configuration was YAML (`daemon.yaml`) before. `monobuild daemon migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild daemon install --daemon-config .../daemon.json` again. Like `monobuild migrate`, this command is removed in a later release.
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 

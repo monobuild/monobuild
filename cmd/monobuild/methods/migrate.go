@@ -17,8 +17,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// deprecation is printed by both migrations; with them goes the yaml dependency
+const deprecation = "monobuild: migrate is temporary; a later release removes it, so convert all YAML files now"
+
 // Migrate converts the YAML markers below the current directory to JSON, in place
 func Migrate(markerName string) error {
+	fmt.Fprintln(os.Stderr, deprecation)
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
@@ -52,6 +56,7 @@ func Migrate(markerName string) error {
 
 // MigrateDaemonConfig converts the YAML daemon configuration (configPath or the default daemon.yaml) into a .json file next to it
 func MigrateDaemonConfig(configPath string) error {
+	fmt.Fprintln(os.Stderr, deprecation)
 	if configPath == "" {
 		p, err := daemon.DefaultConfigPath()
 		if err != nil {

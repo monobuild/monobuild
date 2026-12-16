@@ -45,6 +45,7 @@ Usage:
 Each flag can also come from an environment variable: the name in upper case with _ for -,
 with the prefix MONOBUILD_CLI_ (for example MONOBUILD_CLI_LIMIT), and MONOBUILD_SERVER_ for
 -daemon-config and -binary (MONOBUILD_SERVER_DAEMON_CONFIG). A flag wins over its variable.
+migrate and daemon migrate are temporary: a later release removes them.
 The token of a remote daemon comes only from MONOBUILD_CLI_DAEMON_TOKEN.
 
 Flags:
