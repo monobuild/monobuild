@@ -20,7 +20,7 @@ func TestClientRun(t *testing.T) {
 		t.Fatalf("info %+v, %v", info, err)
 	}
 	var stdout, stderr bytes.Buffer
-	dir := d.workspace(t, "label: a\ncommands: [\"echo out\", \"echo err >&2\"]\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["echo out", "echo err >&2"]}`)
 	if err := client.Run(context.Background(), request(dir), &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestClientRun(t *testing.T) {
 
 func TestClientRunFails(t *testing.T) {
 	d := startDaemon(t, nil)
-	err := NewClient(d.socket).Run(context.Background(), request(d.workspace(t, "label: a\ncommands: [\"exit 3\"]\n")), &bytes.Buffer{}, &bytes.Buffer{})
+	err := NewClient(d.socket).Run(context.Background(), request(d.workspace(t, `{"label": "a", "commands": ["exit 3"]}`)), &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("got %v", err)
 	}
@@ -39,7 +39,7 @@ func TestClientRunFails(t *testing.T) {
 
 func TestClientProblem(t *testing.T) {
 	d := startDaemon(t, nil)
-	r := request(d.workspace(t, "label: a\n"))
+	r := request(d.workspace(t, `{"label": "a"}`))
 	r.Limit = "nope"
 	_, err := NewClient(d.socket).Create(context.Background(), r)
 	if problem, ok := errors.AsType[*Problem](err); !ok || problem.Code != "INVALID_BUILD" {
@@ -52,7 +52,7 @@ func TestClientRunCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
-	err := NewClient(d.socket).Run(ctx, request(d.workspace(t, "label: a\ncommands: [\"sleep 30\"]\n")), &bytes.Buffer{}, &bytes.Buffer{})
+	err := NewClient(d.socket).Run(ctx, request(d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`)), &bytes.Buffer{}, &bytes.Buffer{})
 	if !errors.Is(err, ErrCancelled) || time.Since(begin) > 5*time.Second {
 		t.Fatalf("got %v after %s", err, time.Since(begin))
 	}
@@ -61,7 +61,7 @@ func TestClientRunCancel(t *testing.T) {
 func TestClientWaitingMessage(t *testing.T) {
 	d := startDaemon(t, nil)
 	client := NewClient(d.socket)
-	dir := d.workspace(t, "label: a\ncommands: [\"sleep 0.3\"]\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["sleep 0.3"]}`)
 	first := d.create(t, dir)
 	var stderr bytes.Buffer
 	if err := client.Run(context.Background(), request(dir), &bytes.Buffer{}, &stderr); err != nil {

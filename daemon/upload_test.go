@@ -56,11 +56,11 @@ func TestUploadBuild(t *testing.T) {
 	client := NewClient(d.socket)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		".MONOBUILD":     "label: root\ndependencies: [lib]\ncommands: [\"./run.sh\", \"if test ! -e old.txt; then echo old gone; fi\"]\n",
+		".MONOBUILD":     `{"label": "root", "dependencies": ["lib"], "commands": ["./run.sh", "if test ! -e old.txt; then echo old gone; fi"]}`,
 		"run.sh":         "#!/bin/sh\necho run $(cat data/value.txt)\n",
 		"data/value.txt": "one",
 		"old.txt":        "x",
-		"lib/.MONOBUILD": "label: lib\ncommands: [\"echo lib\"]\n",
+		"lib/.MONOBUILD": `{"label": "lib", "commands": ["echo lib"]}`,
 	})
 	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
 		t.Fatal(err)

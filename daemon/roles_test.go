@@ -62,7 +62,7 @@ func forbidden(err error) bool {
 func TestRoles(t *testing.T) {
 	d, clients := startRoles(t)
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{".MONOBUILD": "label: a\ncommands: [\"sleep 30\"]\n"})
+	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "commands": ["sleep 30"]}`})
 
 	if _, err := createUpload(t, clients["reader"], dir); !forbidden(err) {
 		t.Fatalf("reader created a build or uploaded: %v", err)

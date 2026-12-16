@@ -56,7 +56,7 @@ func TestOutputLongLineIsNotKept(t *testing.T) {
 func TestSecretsInBuild(t *testing.T) {
 	file := writeSecrets(t, "# app secrets\n\nAPP_TOKEN="+secretValue+"\nMB_CFG=overridden\n", 0o600)
 	dir := t.TempDir()
-	marker := "label: a\ncommands: [\"echo value=$APP_TOKEN cfg=$MB_CFG\", \"echo $APP_TOKEN >&2\", \"printf %s $APP_TOKEN\"]\n"
+	marker := `{"label": "a", "commands": ["echo value=$APP_TOKEN cfg=$MB_CFG", "echo $APP_TOKEN >&2", "printf %s $APP_TOKEN"]}`
 	if err := os.WriteFile(filepath.Join(dir, ".MONOBUILD"), []byte(marker), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSecretsFileReadableByOthers(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".MONOBUILD"), []byte("label: a\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".MONOBUILD"), []byte(`{"label": "a"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	events := d.events(t, d.create(t, dir).ID)
@@ -124,10 +124,10 @@ func TestReadEnvFile(t *testing.T) {
 }
 
 func TestLoadConfigSecrets(t *testing.T) {
-	if _, err := LoadConfig(writeConfig(t, "secrets:\n  - path: /x\n")); err == nil {
+	if _, err := LoadConfig(writeConfig(t, `{"secrets": [{"path": "/x"}]}`)); err == nil {
 		t.Fatal("expected error without file")
 	}
-	cfg, err := LoadConfig(writeConfig(t, "secrets:\n  - client: laptop\n    path: /Users/a/app\n    file: ~/app.env\n"))
+	cfg, err := LoadConfig(writeConfig(t, `{"secrets": [{"client": "laptop", "path": "/Users/a/app", "file": "~/app.env"}]}`))
 	if err != nil || cfg.Secrets[0].Client != "laptop" || strings.HasPrefix(cfg.Secrets[0].File, "~") {
 		t.Fatalf("got %+v, %v", cfg.Secrets, err)
 	}
@@ -136,7 +136,7 @@ func TestLoadConfigSecrets(t *testing.T) {
 func TestSecretsForUpload(t *testing.T) {
 	file := writeSecrets(t, "APP_TOKEN="+secretValue+"\n", 0o600)
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{".MONOBUILD": "label: a\ncommands: [\"echo token=$APP_TOKEN\"]\n"})
+	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "commands": ["echo token=$APP_TOKEN"]}`})
 	d := startDaemon(t, func(cfg *Config) { cfg.Secrets = []SecretsConfig{{Path: dir, File: file}} })
 	if stdout, _ := runUpload(t, NewClient(d.socket), dir); stdout != "token=***\n" {
 		t.Fatalf("stdout %q", stdout)

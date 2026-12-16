@@ -19,9 +19,9 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -30,88 +30,86 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // Config is the configuration of the daemon
 type Config struct {
-	Socket         string            `yaml:"socket"`         // Socket is the path of the Unix socket; default DefaultSocket
-	MaxBuilds      int               `yaml:"maxBuilds"`      // MaxBuilds is the number of builds that run at the same time; default 1
-	AllowedRoots   []string          `yaml:"allowedRoots"`   // AllowedRoots are the directories that can contain workspaces; default the home directory
-	Environment    map[string]string `yaml:"environment"`    // Environment is added to the environment of each build
-	Timeout        time.Duration     `yaml:"timeout"`        // Timeout stops a build after this time; 0 means no limit
-	LogLevel       slog.Level        `yaml:"logLevel"`       // LogLevel is the log level of the daemon: debug, info (default), warn or error
-	MaxOutputBytes int64             `yaml:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
-	Mise           MiseConfig        `yaml:"mise"`
-	History        HistoryConfig     `yaml:"history"`
-	Web            WebConfig         `yaml:"web"`
-	Queue          QueueConfig       `yaml:"queue"`
-	Remote         RemoteConfig      `yaml:"remote"`
-	Uploads        UploadsConfig     `yaml:"uploads"`
-	Secrets        []SecretsConfig   `yaml:"secrets"`
-	Artifacts      ArtifactsConfig   `yaml:"artifacts"`
+	Socket         string            `json:"socket"`         // Socket is the path of the Unix socket; default DefaultSocket
+	MaxBuilds      int               `json:"maxBuilds"`      // MaxBuilds is the number of builds that run at the same time; default 1
+	AllowedRoots   []string          `json:"allowedRoots"`   // AllowedRoots are the directories that can contain workspaces; default the home directory
+	Environment    map[string]string `json:"environment"`    // Environment is added to the environment of each build
+	Timeout        time.Duration     `json:"timeout"`        // Timeout stops a build after this time; 0 means no limit
+	LogLevel       slog.Level        `json:"logLevel"`       // LogLevel is the log level of the daemon: debug, info (default), warn or error
+	MaxOutputBytes int64             `json:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
+	Mise           MiseConfig        `json:"mise"`
+	History        HistoryConfig     `json:"history"`
+	Web            WebConfig         `json:"web"`
+	Queue          QueueConfig       `json:"queue"`
+	Remote         RemoteConfig      `json:"remote"`
+	Uploads        UploadsConfig     `json:"uploads"`
+	Secrets        []SecretsConfig   `json:"secrets"`
+	Artifacts      ArtifactsConfig   `json:"artifacts"`
 }
 
 // ArtifactsConfig configures where the daemon keeps artifacts; they need the history, which lists and removes them
 type ArtifactsConfig struct {
 	// Bucket is a gocloud.dev/blob URL: s3://bucket?region=eu-central-1, gs://bucket, mem:// or file:///dir;
 	// default a directory in the history directory
-	Bucket   string `yaml:"bucket"`
-	MaxBytes int64  `yaml:"maxBytes"` // MaxBytes limits the artifacts of one build; default 100 MiB
+	Bucket   string `json:"bucket"`
+	MaxBytes int64  `json:"maxBytes"` // MaxBytes limits the artifacts of one build; default 100 MiB
 }
 
 // SecretsConfig adds the variables of an env file to the builds of one workspace and masks their values in the output
 type SecretsConfig struct {
-	Client string `yaml:"client"` // Client is the token name; empty for builds over the socket
-	Path   string `yaml:"path"`   // Path is the workspace path: on this machine for the socket, on the client for uploads
-	File   string `yaml:"file"`   // File has KEY=VALUE lines and must have mode 0600; read at each build start
+	Client string `json:"client"` // Client is the token name; empty for builds over the socket
+	Path   string `json:"path"`   // Path is the workspace path: on this machine for the socket, on the client for uploads
+	File   string `json:"file"`   // File has KEY=VALUE lines and must have mode 0600; read at each build start
 }
 
 // UploadsConfig configures the storage of uploaded workspaces
 type UploadsConfig struct {
-	Directory string `yaml:"directory"` // Directory keeps the blobs and workspaces; default DefaultUploadsDirectory
-	Days      int    `yaml:"days"`      // Days removes a workspace that no build used for this many days; default 30
+	Directory string `json:"directory"` // Directory keeps the blobs and workspaces; default DefaultUploadsDirectory
+	Days      int    `json:"days"`      // Days removes a workspace that no build used for this many days; default 30
 	// MaxFileBytes limits one uploaded file; default 100 MiB
-	MaxFileBytes int64 `yaml:"maxFileBytes"`
+	MaxFileBytes int64 `json:"maxFileBytes"`
 	// MaxBytes limits the stored content of all uploads together; default 10 GiB. Files that builds make in the
 	// workspaces do not count.
-	MaxBytes int64 `yaml:"maxBytes"`
+	MaxBytes int64 `json:"maxBytes"`
 }
 
 // RemoteConfig configures the TLS listener for clients on other machines
 type RemoteConfig struct {
-	Listen  string        `yaml:"listen"`  // Listen is the TCP address, for example :7780; empty means off
-	TLSCert string        `yaml:"tlsCert"` // TLSCert is the PEM file of the certificate chain
-	TLSKey  string        `yaml:"tlsKey"`  // TLSKey is the PEM file of the private key
-	Tokens  []TokenConfig `yaml:"tokens"`  // Tokens are the clients that can connect
+	Listen  string        `json:"listen"`  // Listen is the TCP address, for example :7780; empty means off
+	TLSCert string        `json:"tlsCert"` // TLSCert is the PEM file of the certificate chain
+	TLSKey  string        `json:"tlsKey"`  // TLSKey is the PEM file of the private key
+	Tokens  []TokenConfig `json:"tokens"`  // Tokens are the clients that can connect
 }
 
 // TokenConfig is one client token; the daemon keeps only its hash
 type TokenConfig struct {
-	Name   string `yaml:"name"`   // Name identifies the client in logs and builds
-	Role   string `yaml:"role"`   // Role is read, build or admin; default build
-	SHA256 string `yaml:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild daemon token prints it
+	Name   string `json:"name"`   // Name identifies the client in logs and builds
+	Role   string `json:"role"`   // Role is read, build or admin; default build
+	SHA256 string `json:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild daemon token prints it
 }
 
 // QueueConfig configures the queue of builds that wait for their workspace or a slot
 type QueueConfig struct {
 	// RunAll runs every queued build; by default a new build replaces a queued build of the same workspace with the same options
-	RunAll bool `yaml:"runAll"`
+	RunAll bool `json:"runAll"`
 }
 
 // WebConfig configures the web UI
 type WebConfig struct {
-	Listen    string          `yaml:"listen"` // Listen is the localhost address of the web UI, for example 127.0.0.1:7781; empty means off
-	OIDC      *OIDCConfig     `yaml:"oidc"`   // OIDC is the login of the web UI on the remote and the Tailscale listener; nil: token login
-	Tailscale TailscaleConfig `yaml:"tailscale"`
+	Listen    string          `json:"listen"` // Listen is the localhost address of the web UI, for example 127.0.0.1:7781; empty means off
+	OIDC      *OIDCConfig     `json:"oidc"`   // OIDC is the login of the web UI on the remote and the Tailscale listener; nil: token login
+	Tailscale TailscaleConfig `json:"tailscale"`
 }
 
 // HistoryConfig configures the build history on disk
 type HistoryConfig struct {
-	Disabled  bool   `yaml:"disabled"`  // Disabled keeps finished builds only 10 minutes in memory
-	Days      int    `yaml:"days"`      // Days is how long builds are kept; default 7
-	Directory string `yaml:"directory"` // Directory is where builds are stored; default DefaultHistoryDirectory
+	Disabled  bool   `json:"disabled"`  // Disabled keeps finished builds only 10 minutes in memory
+	Days      int    `json:"days"`      // Days is how long builds are kept; default 7
+	Directory string `json:"directory"` // Directory is where builds are stored; default DefaultHistoryDirectory
 }
 
 // DefaultHistoryDirectory returns $XDG_STATE_HOME/monobuild/history, else a per-user state directory
@@ -135,8 +133,8 @@ func DefaultUploadsDirectory() (string, error) {
 
 // MiseConfig configures the mise integration
 type MiseConfig struct {
-	Disabled bool   `yaml:"disabled"` // Disabled turns the mise integration off
-	Path     string `yaml:"path"`     // Path is the mise binary; empty means mise from PATH if installed
+	Disabled bool   `json:"disabled"` // Disabled turns the mise integration off
+	Path     string `json:"path"`     // Path is the mise binary; empty means mise from PATH if installed
 }
 
 // DefaultConfigPath returns the well-known path of the daemon configuration
@@ -145,7 +143,7 @@ func DefaultConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "monobuild", "daemon.yaml"), nil
+	return filepath.Join(dir, "monobuild", "daemon.json"), nil
 }
 
 // DefaultSocket returns the default socket path: in XDG_RUNTIME_DIR, else in the user cache directory
@@ -158,6 +156,26 @@ func DefaultSocket() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "monobuild", "monobuild.sock"), nil
+}
+
+// ConfigOptions decode the configuration: an unknown member is an error, and a duration is a string such as "30m"
+var ConfigOptions = json.JoinOptions(
+	json.RejectUnknownMembers(true),
+	json.WithUnmarshalers(json.UnmarshalFunc(func(data []byte, d *time.Duration) error {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		v, err := time.ParseDuration(text)
+		*d = v
+		return err
+	})),
+)
+
+// fileExists reports whether path exists; an error other than not-exist counts as exists, so the caller looks closer
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // LoadConfig reads the configuration from path and sets defaults.
@@ -175,14 +193,20 @@ func LoadConfig(path string) (Config, error) {
 
 	content, err := os.ReadFile(path)
 	switch {
-	case err == nil:
-		decoder := yaml.NewDecoder(bytes.NewReader(content))
-		decoder.KnownFields(true)
-		if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+	case err == nil && len(bytes.TrimSpace(content)) > 0:
+		if err := json.Unmarshal(content, &cfg, ConfigOptions); err != nil {
+			if ext := filepath.Ext(path); ext == ".yaml" || ext == ".yml" {
+				return cfg, fmt.Errorf("%s: the configuration is JSON now; convert it with `monobuild daemon migrate`: %w", path, err)
+			}
 			return cfg, fmt.Errorf("%s: %w", path, err)
 		}
+	case err == nil:
 	case explicit || !errors.Is(err, fs.ErrNotExist):
 		return cfg, err
+	default: // an old daemon.yaml must not be ignored without a word
+		if old := strings.TrimSuffix(path, ".json") + ".yaml"; fileExists(old) {
+			return cfg, fmt.Errorf("%s is YAML; the configuration is JSON now: convert it with `monobuild daemon migrate`", old)
+		}
 	}
 
 	if err := cfg.setDefaults(); err != nil {

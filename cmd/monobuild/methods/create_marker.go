@@ -1,10 +1,10 @@
 package methods
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
-	"strconv"
-	"text/template"
 )
 
 // CreateMarkerFile writes a new marker in the current directory; it fails if the marker exists
@@ -13,8 +13,15 @@ func CreateMarkerFile(markerFileName string) error {
 	if err != nil {
 		return err
 	}
-
-	tmpl, err := template.New("").Funcs(template.FuncMap{"quote": strconv.Quote}).Parse(markerTemplate)
+	content, err := json.Marshal(struct {
+		Commands    []string          `json:"commands"`
+		Environment map[string]string `json:"environment"`
+		Label       string            `json:"label"`
+	}{
+		Commands:    []string{"echo new marker"},
+		Environment: map[string]string{"MONOBUILD_VERSION": versionNumber},
+		Label:       filepath.Base(directory),
+	}, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
@@ -23,14 +30,7 @@ func CreateMarkerFile(markerFileName string) error {
 	if err != nil {
 		return err
 	}
-
-	err = tmpl.Execute(file, struct {
-		Directory string
-		Version   string
-	}{
-		filepath.Base(directory),
-		versionNumber,
-	})
+	_, err = file.Write(append(content, '\n'))
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

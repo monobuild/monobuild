@@ -11,7 +11,7 @@ You choose one of two logins:
 
 ## What you need
 
-- The steps 1 to 3 of [the local guide](linux-local.md): monobuild installed, `daemon.yaml`, the service. The local `web.listen` is optional.
+- The steps 1 to 3 of [the local guide](linux-local.md): monobuild installed, `daemon.json`, the service. The local `web.listen` is optional.
 - A Tailscale account with a tailnet.
 - For **oidc**: an OpenID Connect provider where you can add an app.
 
@@ -47,20 +47,29 @@ The key is only needed for the first start. After that, the node uses its state.
 
 ## 4. Configure the login
 
-Replace `~/.config/monobuild/daemon.yaml` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional.
+Replace `~/.config/monobuild/daemon.json` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional.
 
 ### Variant A: owner
 
-```yaml
-allowedRoots: ["~/src"]
-web:
-  listen: 127.0.0.1:7781     # optional: the local web UI without login
-  tailscale:
-    enabled: true
-    hostname: monobuild
-    auth: owner
-    authKeyFile: ~/.config/monobuild/ts-authkey   # leave it out without an auth key
+```json
+{
+  "allowedRoots": [
+    "~/src"
+  ],
+  "web": {
+    "listen": "127.0.0.1:7781",
+    "tailscale": {
+      "enabled": true,
+      "hostname": "monobuild",
+      "auth": "owner",
+      "authKeyFile": "~/.config/monobuild/ts-authkey"
+    }
+  }
+}
 ```
+
+- `web.listen`: optional: the local web UI without login
+- `web.tailscale.authKeyFile`: leave it out without an auth key
 
 ### Variant B: oidc
 
@@ -74,23 +83,34 @@ printf '%s\n' '<client secret>' > ~/.config/monobuild/oidc-secret
 ```
 
 4. Put your user into the group `monobuild` at the provider, or choose another group below.
-5. Write `daemon.yaml`:
+5. Write `daemon.json`:
 
-```yaml
-allowedRoots: ["~/src"]
-web:
-  listen: 127.0.0.1:7781     # optional: the local web UI without login
-  oidc:
-    issuer: https://auth.example.com
-    clientID: <client ID>
-    clientSecretFile: ~/.config/monobuild/oidc-secret
-    group: monobuild          # "" lets each user of the provider in
-  tailscale:
-    enabled: true
-    hostname: monobuild
-    auth: oidc
-    authKeyFile: ~/.config/monobuild/ts-authkey   # leave it out without an auth key
+```json
+{
+  "allowedRoots": [
+    "~/src"
+  ],
+  "web": {
+    "listen": "127.0.0.1:7781",
+    "oidc": {
+      "issuer": "https://auth.example.com",
+      "clientID": "<client ID>",
+      "clientSecretFile": "~/.config/monobuild/oidc-secret",
+      "group": "monobuild"
+    },
+    "tailscale": {
+      "enabled": true,
+      "hostname": "monobuild",
+      "auth": "oidc",
+      "authKeyFile": "~/.config/monobuild/ts-authkey"
+    }
+  }
+}
 ```
+
+- `web.listen`: optional: the local web UI without login
+- `web.oidc.group`: "" lets each user of the provider in
+- `web.tailscale.authKeyFile`: leave it out without an auth key
 
 ## 5. Restart the service
 
@@ -132,7 +152,7 @@ The daemon keeps the node in `~/.local/state/monobuild/tailscale` (or `$XDG_STAT
 
 ## 10. Remove the tailnet web UI
 
-1. Remove the `web.tailscale` part from `daemon.yaml` (and `web.oidc` if no other listener uses it), then run `monobuild daemon install`.
+1. Remove the `web.tailscale` part from `daemon.json` (and `web.oidc` if no other listener uses it), then run `monobuild daemon install`.
 2. Remove the node in the admin console (**Machines**).
 3. Delete `~/.local/state/monobuild/tailscale` and the key and secret files.
 

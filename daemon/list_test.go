@@ -29,7 +29,7 @@ func decodeLine(t *testing.T, line string) Event {
 func TestListBuilds(t *testing.T) {
 	d := startDaemon(t, nil)
 	var ids []string
-	for _, marker := range []string{"label: a\n", "label: a\ncommands: [\"exit 1\"]\n", "label: a\n"} {
+	for _, marker := range []string{`{"label": "a"}`, `{"label": "a", "commands": ["exit 1"]}`, `{"label": "a"}`} {
 		build := d.create(t, d.workspace(t, marker))
 		d.events(t, build.ID)
 		ids = append(ids, build.ID)

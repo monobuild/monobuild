@@ -15,7 +15,7 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	useHistory := func(cfg *Config) { cfg.History.Directory, cfg.AllowedRoots = history, []string{root} }
 
 	first := startDaemon(t, useHistory)
-	build := first.create(t, first.workspace(t, "label: a\ncommands: [\"echo kept\"]\n"))
+	build := first.create(t, first.workspace(t, `{"label": "a", "commands": ["echo kept"]}`))
 	first.events(t, build.ID)
 	if err := first.stop(); err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestHistoryRecoversUnfinishedBuild(t *testing.T) {
 func TestHistoryDisabled(t *testing.T) {
 	history := filepath.Join(t.TempDir(), "history")
 	d := startDaemon(t, func(cfg *Config) { cfg.History = HistoryConfig{Disabled: true, Directory: history} })
-	build := d.create(t, d.workspace(t, "label: a\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a"}`))
 	d.events(t, build.ID)
 	if _, err := os.Stat(history); !os.IsNotExist(err) {
 		t.Fatalf("history written: %v", err)

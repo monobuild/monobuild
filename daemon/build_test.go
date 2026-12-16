@@ -9,7 +9,7 @@ import (
 
 func TestBuildRuns(t *testing.T) {
 	d := startDaemon(t, nil)
-	dir := d.workspace(t, "label: a\ncommands:\n  - echo \"$CI $MB_CFG $MB_MARKER\"\n  - echo err >&2\nenvironment:\n  MB_MARKER: marker\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["echo \"$CI $MB_CFG $MB_MARKER\"", "echo err >&2"], "environment": {"MB_MARKER": "marker"}}`)
 	build := d.create(t, dir)
 	events := d.events(t, build.ID)
 	if got := output(events, "stdout"); got != "true cfgval marker\n" {
@@ -31,7 +31,7 @@ func TestBuildRuns(t *testing.T) {
 
 func TestMarkerOverridesCI(t *testing.T) {
 	d := startDaemon(t, nil)
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"echo $CI\"]\nenvironment:\n  CI: \"false\"\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["echo $CI"], "environment": {"CI": "false"}}`))
 	if got := output(d.events(t, build.ID), "stdout"); got != "false\n" {
 		t.Fatalf("stdout %q", got)
 	}
@@ -39,7 +39,7 @@ func TestMarkerOverridesCI(t *testing.T) {
 
 func TestBuildFails(t *testing.T) {
 	d := startDaemon(t, nil)
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"exit 3\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["exit 3"]}`))
 	last := d.events(t, build.ID)
 	if e := last[len(last)-1]; e.Status != StatusFailed || e.Error == "" {
 		t.Fatalf("last event %+v", e)
@@ -52,7 +52,7 @@ func TestBuildFails(t *testing.T) {
 
 func TestSameWorkspaceWaits(t *testing.T) {
 	d := startDaemon(t, nil)
-	dir := d.workspace(t, "label: a\ncommands: [\"sleep 0.5\"]\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["sleep 0.5"]}`)
 	first, second := d.create(t, dir), d.create(t, dir)
 	events := d.events(t, second.ID)
 	if queued := find(events, EventQueued); queued.WaitingFor != first.ID {
@@ -66,7 +66,7 @@ func TestSameWorkspaceWaits(t *testing.T) {
 
 func TestCancelQueuedAndRunning(t *testing.T) {
 	d := startDaemon(t, nil)
-	dir := d.workspace(t, "label: a\ncommands: [\"sleep 30\"]\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`)
 	running, queued := d.create(t, dir), d.create(t, dir)
 	begin := time.Now()
 	for _, build := range []Build{queued, running} {
@@ -84,7 +84,7 @@ func TestCancelQueuedAndRunning(t *testing.T) {
 
 func TestTimeout(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.Timeout = 100 * time.Millisecond })
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"sleep 30\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`))
 	if last := d.events(t, build.ID); last[len(last)-1].Status != StatusFailed {
 		t.Fatalf("last event %+v", last[len(last)-1])
 	}
@@ -92,7 +92,7 @@ func TestTimeout(t *testing.T) {
 
 func TestShutdownCancelsBuilds(t *testing.T) {
 	d := startDaemon(t, nil)
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"sleep 30\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`))
 	for decode[Build](t, d.do(t, http.MethodGet, "/v1/builds/"+build.ID, nil)).Status != StatusRunning {
 		time.Sleep(10 * time.Millisecond)
 	}

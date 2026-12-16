@@ -102,8 +102,8 @@ func TestCreateRequestTooLarge(t *testing.T) {
 }
 
 func TestLoadConfigUploadLimits(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "daemon.yaml")
-	if err := os.WriteFile(path, []byte("uploads:\n  maxFileBytes: -1\n"), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	if err := os.WriteFile(path, []byte(`{"uploads": {"maxFileBytes": -1}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadConfig(path); err == nil {

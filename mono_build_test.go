@@ -3,6 +3,7 @@ package monobuild
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -85,7 +86,7 @@ func TestLoadConfigurations(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sub, DefaultMarkerName), []byte("label: sub\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sub, DefaultMarkerName), []byte(`{"label": "sub"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := NewMonoBuild(dir)
@@ -100,5 +101,15 @@ func TestLoadConfigurations(t *testing.T) {
 func TestLoadConfigurationsMissingBaseDirectory(t *testing.T) {
 	if err := NewMonoBuild(filepath.Join(t.TempDir(), "missing")).LoadConfigurations(); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestLoadConfigurationsYAMLMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, DefaultMarkerName), []byte("label: a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewMonoBuild(dir).LoadConfigurations(); err == nil || !strings.Contains(err.Error(), "monobuild migrate") {
+		t.Fatalf("got %v, want a hint to monobuild migrate", err)
 	}
 }

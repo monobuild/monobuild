@@ -32,12 +32,14 @@ const usage = `monobuild runs the build configurations of a mono repository.
 Usage:
   monobuild [flags]                     run the build in the current directory
   monobuild init                        create a marker in the current directory
+  monobuild migrate                     convert the YAML markers below the current directory to JSON
   monobuild artifact get <build-id>     download the artifacts of a daemon build (-output, -force)
   monobuild daemon                      run the build daemon in the foreground until SIGINT or SIGTERM
   monobuild daemon install              install the daemon as a user service and start it (-binary)
   monobuild daemon uninstall            stop the daemon service and remove it
   monobuild daemon status               show whether the daemon service is installed and running
   monobuild daemon token <name>         create a token for a remote client
+  monobuild daemon migrate              convert the YAML daemon configuration to JSON (daemon.yaml or -daemon-config)
   monobuild help                        show this help
 
 Each flag can also come from an environment variable: the name in upper case with _ for -,
@@ -71,7 +73,7 @@ func run() error {
 	output := flag.String("output", ".", "artifact get: directory for the artifacts")
 	force := flag.Bool("force", false, "artifact get: overwrite existing files")
 	flag.SetEnvPrefix("MONOBUILD_SERVER")
-	daemonConfig := flag.String("daemon-config", "", "daemon: path of the daemon configuration (default <user config dir>/monobuild/daemon.yaml)")
+	daemonConfig := flag.String("daemon-config", "", "daemon: path of the daemon configuration (default <user config dir>/monobuild/daemon.json)")
 	binary := flag.String("binary", "", "daemon install: path of monobuild for the service (default: this binary)")
 	stdflag.Usage = func() { // reuse/flag calls the usage of the standard flag package
 		fmt.Fprint(os.Stderr, usage)
@@ -103,9 +105,10 @@ func run() error {
 		}
 	}
 	err := flag.RunVerbs(context.Background(), map[string]any{
-		"":     without(0, func() error { return methods.Run(o) }),
-		"init": without(1, func() error { return methods.CreateMarkerFile(o.Marker) }),
-		"help": without(1, func() error { flag.Usage(); return nil }),
+		"":        without(0, func() error { return methods.Run(o) }),
+		"init":    without(1, func() error { return methods.CreateMarkerFile(o.Marker) }),
+		"migrate": without(1, func() error { return methods.Migrate(o.Marker) }),
+		"help":    without(1, func() error { flag.Usage(); return nil }),
 		"artifact": map[string]any{
 			"get": func(context.Context) error {
 				args, err := operands(2, "build-id")
@@ -120,6 +123,7 @@ func run() error {
 			"install":   without(2, func() error { return methods.InstallService(*binary, *daemonConfig) }),
 			"uninstall": without(2, methods.UninstallService),
 			"status":    without(2, func() error { return methods.ServiceStatus(*daemonConfig) }),
+			"migrate":   without(2, func() error { return methods.MigrateDaemonConfig(*daemonConfig) }),
 			"token": func(context.Context) error {
 				args, err := operands(2, "name")
 				if err != nil {

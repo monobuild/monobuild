@@ -14,7 +14,9 @@
 package monobuild
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -25,8 +27,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // DefaultMarkerName is the name of the file with the build configuration if not set otherwise
@@ -90,7 +90,10 @@ func (c *MonoBuild) walk() error {
 		}
 		log.Info("build configuration found", "marker", marker)
 		var bc BuildConfiguration
-		if err := yaml.Unmarshal(content, &bc); err != nil {
+		if err := json.Unmarshal(content, &bc); err != nil {
+			if !bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
+				return fmt.Errorf("%s: a marker is JSON now; convert YAML markers with `monobuild migrate`: %w", marker, err)
+			}
 			return fmt.Errorf("%s: %w", marker, err)
 		}
 		bc.SetDirectory(path)

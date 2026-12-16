@@ -46,26 +46,26 @@ monobuild scans the current directory and all subdirectories for a marker file (
 
 ### What is in a marker file
 
-A marker file contains a build configuration with the following fields:
+A marker file is JSON and contains a build configuration with the following fields:
 
 |Field|Required|Description|
 |---|---|---|
-|Commands|false|Commands are shell commands to be executed|
-|Environment|false|A list of environment variables passed to the commands|
-|Label |true|Label is the name of the build configuration|
-|Dependencies|false|A list of dependencies to other build configurations|
-|Parallel|false|Build configuration may be run in parallel with other build configurations|
-|Artifacts|false|Glob patterns of files that the daemon keeps after the configuration succeeds, relative to the directory of the marker (see [Artifacts](#artifacts))|
+|`commands`|false|Commands are shell commands to be executed|
+|`environment`|false|Environment variables passed to the commands, as an object of strings|
+|`label`|true|Label is the name of the build configuration|
+|`dependencies`|false|A list of dependencies to other build configurations|
+|`parallel`|false|Build configuration may be run in parallel with other build configurations|
+|`artifacts`|false|Glob patterns of files that the daemon keeps after the configuration succeeds, relative to the directory of the marker (see [Artifacts](#artifacts))|
 
-A valid sample:
+A valid sample (`monobuild init` writes one like it):
 
-    ---
+    {
+      "commands": ["echo new marker"],
+      "environment": {"MONOBUILD_VERSION": "develop"},
+      "label": "main"
+    }
 
-    commands:
-      - echo new marker
-    environment:
-      MONOBUILD_VERSION: develop
-    label: main
+Markers were YAML before. `monobuild migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `monobuild migrate`.
 
 ### Customization
 
@@ -90,33 +90,17 @@ Each parameter can also be set with an environment variable: the name in upper c
 
 `.MONOBUILD` in root directory
 
-    ---
-    
-    commands:
-      - echo root dir
-    dependencies:
-      - other component
-    label: main
+    {"commands": ["echo root dir"], "dependencies": ["other component"], "label": "main"}
 
 `.MONOBUILD` in sub directory:
 
-    ---
-    
-    commands:
-      - echo other component
-    label: other component
-    parallel: true
+    {"commands": ["echo other component"], "label": "other component", "parallel": true}
 
 Above sample creates a run with two stages to run first `other component` and than `main`.
 
 Let's add another `.MONOBUILD` in another directory:
 
-    ---
-    
-    commands:
-      - echo yet other component
-    label: yet other component
-    parallel: true
+    {"commands": ["echo yet other component"], "label": "yet other component", "parallel": true}
 
 This will be added to the first stage (no dependency) and executed in parallel as both configurations allow for parallel execution.
 
@@ -138,60 +122,134 @@ Step-by-step guides for the web UI on macOS and Linux, only on this machine or o
 
 `monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `monobuild --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
 
-The configuration is read from `--daemon-config`, `MONOBUILD_SERVER_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
+The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.json` (`~/.config` on Linux, `~/Library/Application Support` on macOS). An unknown field is an error, and a duration is a string such as `"30m"`. All fields are optional; the example shows each field, and the table below explains them:
 
-    socket: ~/.cache/monobuild/monobuild.sock   # default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock
-    maxBuilds: 1                                # builds that run at the same time
-    allowedRoots: ["~/src"]                     # directories that can contain workspaces; default: home directory
-    environment:                                # added to the environment of each build
-      PATH: /usr/local/bin:/usr/bin:/bin
-    timeout: 30m                                # stops a build after this time; default: no limit
-    logLevel: info                              # debug, info, warn or error; default: info; the log is JSON on stderr
-    maxOutputBytes: 2097152                     # output kept per build configuration; later output is dropped
-    mise:
-      disabled: false
-      path: ""                                  # default: mise from PATH if installed
-    history:
-      disabled: false                           # true: finished builds stay only 10 minutes in memory
-      days: 7                                   # builds older than this are deleted
-      directory: ""                             # default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history
-    web:
-      listen: 127.0.0.1:7781                    # localhost address of the web UI, without login; default: off
-      oidc:                                     # OpenID Connect login of the web UI on the remote and the Tailscale listener; default: token login
-        issuer: https://id.example.com          # https (http only for localhost)
-        clientID: monobuild                     # the client ID that the provider generated for the app; often not the app name
-        clientSecretFile: ~/.config/monobuild/oidc-secret   # mode 0600; leave it out for a public client
-        redirectURL: https://build.example.com:7780/auth/callback   # /auth/callback of the remote listener; needed with remote.listen
-        group: monobuild                        # the groups claim must contain it; default monobuild; "" lets each user of the issuer in
-        scopes: [openid, email, profile, groups]   # default
-      tailscale:                                # the web UI on the tailnet, HTTPS with a Tailscale certificate
-        enabled: false
-        hostname: ""                            # name of the node in the tailnet; must be set when enabled, there is no default
-        dir: ""                                 # state of the node; default: tailscale next to the default history directory
-        authKeyFile: ""                         # auth key for the first start (mode 0600); default: the log shows a login URL
-        auth: owner                             # owner: only the Tailscale user who owns the node; oidc: web.oidc
-    queue:
-      runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
-    uploads:
-      directory: ""                             # default: <user cache dir>/monobuild/uploads
-      days: 30                                  # remove an uploaded workspace that no build used for this many days
-      maxFileBytes: 104857600                   # largest uploaded file; default 100 MiB
-      maxBytes: 10737418240                     # uploaded content of all clients together; default 10 GiB
-    secrets:                                    # variables for the builds of one workspace; values are masked in the output
-      - client: "laptop"                        # token name; leave it out for builds over the socket
-        path: /Users/me/dev/app                 # workspace: on the client for uploads, on this machine for the socket
-        file: ~/.config/monobuild/app.env       # KEY=VALUE lines, # comments; mode 0600; read at each build start
-    artifacts:
-      bucket: ""                                # gocloud.dev blob URL: s3://bucket?region=eu-central-1, gs://bucket, file:///dir; default: <history directory>/artifacts
-      maxBytes: 104857600                       # artifacts kept per build; default 100 MiB
-    remote:
-      listen: ":7780"                           # TLS address for clients on other machines; default: off
-      tlsCert: ~/.config/monobuild/cert.pem     # certificate chain (PEM)
-      tlsKey: ~/.config/monobuild/key.pem       # private key (PEM)
-      tokens:                                   # from monobuild daemon token <name>
-        - name: "laptop"
-          role: build                           # read, build (default) or admin
-          sha256: 3f1c...                       # the daemon keeps only the hash of the token
+    {
+      "socket": "~/.cache/monobuild/monobuild.sock",
+      "maxBuilds": 1,
+      "allowedRoots": [
+        "~/src"
+      ],
+      "environment": {
+        "PATH": "/usr/local/bin:/usr/bin:/bin"
+      },
+      "timeout": "30m",
+      "logLevel": "info",
+      "maxOutputBytes": 2097152,
+      "mise": {
+        "disabled": false,
+        "path": ""
+      },
+      "history": {
+        "disabled": false,
+        "days": 7,
+        "directory": ""
+      },
+      "web": {
+        "listen": "127.0.0.1:7781",
+        "oidc": {
+          "issuer": "https://id.example.com",
+          "clientID": "monobuild",
+          "clientSecretFile": "~/.config/monobuild/oidc-secret",
+          "redirectURL": "https://build.example.com:7780/auth/callback",
+          "group": "monobuild",
+          "scopes": [
+            "openid",
+            "email",
+            "profile",
+            "groups"
+          ]
+        },
+        "tailscale": {
+          "enabled": false,
+          "hostname": "",
+          "dir": "",
+          "authKeyFile": "",
+          "auth": "owner"
+        }
+      },
+      "queue": {
+        "runAll": false
+      },
+      "uploads": {
+        "directory": "",
+        "days": 30,
+        "maxFileBytes": 104857600,
+        "maxBytes": 10737418240
+      },
+      "secrets": [
+        {
+          "client": "laptop",
+          "path": "/Users/me/dev/app",
+          "file": "~/.config/monobuild/app.env"
+        }
+      ],
+      "artifacts": {
+        "bucket": "",
+        "maxBytes": 104857600
+      },
+      "remote": {
+        "listen": ":7780",
+        "tlsCert": "~/.config/monobuild/cert.pem",
+        "tlsKey": "~/.config/monobuild/key.pem",
+        "tokens": [
+          {
+            "name": "laptop",
+            "role": "build",
+            "sha256": "3f1c..."
+          }
+        ]
+      }
+    }
+
+|Field|Example|Description|
+|---|---|---|
+|`socket`|`~/.cache/monobuild/monobuild.sock`|default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock|
+|`maxBuilds`|`1`|builds that run at the same time|
+|`allowedRoots`|`["~/src"]`|directories that can contain workspaces; default: home directory|
+|`environment`|`{"PATH": "/usr/local/bin:/usr/bin:/bin"}`|added to the environment of each build|
+|`timeout`|`30m`|stops a build after this time; default: no limit|
+|`logLevel`|`info`|debug, info, warn or error; default: info; the log is JSON on stderr|
+|`maxOutputBytes`|`2097152`|output kept per build configuration; later output is dropped|
+|`mise.disabled`|`false`|true: no mise, also when it is installed|
+|`mise.path`|`""`|default: mise from PATH if installed|
+|`history.disabled`|`false`|true: finished builds stay only 10 minutes in memory|
+|`history.days`|`7`|builds older than this are deleted|
+|`history.directory`|`""`|default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history|
+|`web.listen`|`127.0.0.1:7781`|localhost address of the web UI, without login; default: off|
+|`web.oidc`||OpenID Connect login of the web UI on the remote and the Tailscale listener; default: token login|
+|`web.oidc.issuer`|`https://id.example.com`|https (http only for localhost)|
+|`web.oidc.clientID`|`monobuild`|the client ID that the provider generated for the app; often not the app name|
+|`web.oidc.clientSecretFile`|`~/.config/monobuild/oidc-secret`|mode 0600; leave it out for a public client|
+|`web.oidc.redirectURL`|`https://build.example.com:7780/auth/callback`|/auth/callback of the remote listener; needed with remote.listen|
+|`web.oidc.group`|`monobuild`|the groups claim must contain it; default monobuild; "" lets each user of the issuer in|
+|`web.oidc.scopes`|`["openid", "email", "profile", "groups"]`|default|
+|`web.tailscale`||the web UI on the tailnet, HTTPS with a Tailscale certificate|
+|`web.tailscale.enabled`|`false`|true: serve the web UI on the tailnet|
+|`web.tailscale.hostname`|`""`|name of the node in the tailnet; must be set when enabled, there is no default|
+|`web.tailscale.dir`|`""`|state of the node; default: tailscale next to the default history directory|
+|`web.tailscale.authKeyFile`|`""`|auth key for the first start (mode 0600); default: the log shows a login URL|
+|`web.tailscale.auth`|`owner`|owner: only the Tailscale user who owns the node; oidc: web.oidc|
+|`queue.runAll`|`false`|true runs every queued build; default: a newer queued build replaces an older one|
+|`uploads.directory`|`""`|default: <user cache dir>/monobuild/uploads|
+|`uploads.days`|`30`|remove an uploaded workspace that no build used for this many days|
+|`uploads.maxFileBytes`|`104857600`|largest uploaded file; default 100 MiB|
+|`uploads.maxBytes`|`10737418240`|uploaded content of all clients together; default 10 GiB|
+|`secrets`||variables for the builds of one workspace; values are masked in the output|
+|`secrets[].client`|`"laptop"`|token name; leave it out for builds over the socket|
+|`secrets[].path`|`/Users/me/dev/app`|workspace: on the client for uploads, on this machine for the socket|
+|`secrets[].file`|`~/.config/monobuild/app.env`|KEY=VALUE lines, # comments; mode 0600; read at each build start|
+|`artifacts.bucket`|`""`|gocloud.dev blob URL: s3://bucket?region=eu-central-1, gs://bucket, file:///dir; default: <history directory>/artifacts|
+|`artifacts.maxBytes`|`104857600`|artifacts kept per build; default 100 MiB|
+|`remote.listen`|`":7780"`|TLS address for clients on other machines; default: off|
+|`remote.tlsCert`|`~/.config/monobuild/cert.pem`|certificate chain (PEM)|
+|`remote.tlsKey`|`~/.config/monobuild/key.pem`|private key (PEM)|
+|`remote.tokens`||from monobuild daemon token <name>|
+|`remote.tokens[].name`|`"laptop"`|name of the client; the history shows it|
+|`remote.tokens[].role`|`build`|read, build (default) or admin|
+|`remote.tokens[].sha256`|`3f1c...`|the hash of the token; the daemon keeps only the hash|
+
+The configuration was YAML (`daemon.yaml`) before. `monobuild daemon migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild daemon install --daemon-config .../daemon.json` again.
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 

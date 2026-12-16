@@ -58,33 +58,46 @@ It prints the token one time, and the entry for `remote.tokens`. Give the token 
 
 ## 5. Write the configuration
 
-Write `/etc/monobuild/daemon.yaml`. All folders are under the folders that systemd creates for the service (step 6):
+Write `/etc/monobuild/daemon.json`. All folders are under the folders that systemd creates for the service (step 6):
 
-```yaml
-socket: /run/monobuild/monobuild.sock
-allowedRoots: ["/var/lib/monobuild"]
-environment:
-  PATH: /usr/local/bin:/usr/bin:/bin       # the tools of the builds
-history:
-  directory: /var/lib/monobuild/history
-uploads:
-  directory: /var/cache/monobuild/uploads
-remote:
-  listen: ":7780"
-  tlsCert: /etc/monobuild/cert.pem
-  tlsKey: /etc/monobuild/key.pem
-  tokens:
-    - name: "laptop"
-      role: build
-      sha256: 0000000000000000000000000000000000000000000000000000000000000000   # from step 4
+```json
+{
+  "socket": "/run/monobuild/monobuild.sock",
+  "allowedRoots": [
+    "/var/lib/monobuild"
+  ],
+  "environment": {
+    "PATH": "/usr/local/bin:/usr/bin:/bin"
+  },
+  "history": {
+    "directory": "/var/lib/monobuild/history"
+  },
+  "uploads": {
+    "directory": "/var/cache/monobuild/uploads"
+  },
+  "remote": {
+    "listen": ":7780",
+    "tlsCert": "/etc/monobuild/cert.pem",
+    "tlsKey": "/etc/monobuild/key.pem",
+    "tokens": [
+      {
+        "name": "laptop",
+        "role": "build",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ]
+  }
+}
 ```
+
+- `environment.PATH`: the tools of the builds
 
 Then give the files to the service user:
 
 ```sh
 sudo chown -R root:monobuild /etc/monobuild
 sudo chmod 0750 /etc/monobuild
-sudo chmod 0640 /etc/monobuild/daemon.yaml /etc/monobuild/cert.pem
+sudo chmod 0640 /etc/monobuild/daemon.json /etc/monobuild/cert.pem
 sudo chown monobuild:monobuild /etc/monobuild/key.pem
 sudo chmod 0600 /etc/monobuild/key.pem
 ```
@@ -104,7 +117,7 @@ Wants=network-online.target
 [Service]
 User=monobuild
 Group=monobuild
-ExecStart=/usr/local/bin/monobuild daemon --daemon-config /etc/monobuild/daemon.yaml
+ExecStart=/usr/local/bin/monobuild daemon --daemon-config /etc/monobuild/daemon.json
 Restart=on-failure
 # folders that systemd creates and gives to the user monobuild
 RuntimeDirectory=monobuild
@@ -148,17 +161,23 @@ The client uploads only the files that the server does not have yet. Leave files
 
 ## 9. Open the web UI
 
-Open `https://build.example.com:7780` in a browser and log in with a token. For a login with OpenID Connect instead of tokens, add `web.oidc` to `daemon.yaml`:
+Open `https://build.example.com:7780` in a browser and log in with a token. For a login with OpenID Connect instead of tokens, add `web.oidc` to `daemon.json`:
 
-```yaml
-web:
-  oidc:
-    issuer: https://auth.example.com
-    clientID: <client ID>                  # the client ID that the provider generated for the app
-    clientSecretFile: /etc/monobuild/oidc-secret
-    redirectURL: https://build.example.com:7780/auth/callback
-    group: monobuild
+```json
+{
+  "web": {
+    "oidc": {
+      "issuer": "https://auth.example.com",
+      "clientID": "<client ID>",
+      "clientSecretFile": "/etc/monobuild/oidc-secret",
+      "redirectURL": "https://build.example.com:7780/auth/callback",
+      "group": "monobuild"
+    }
+  }
+}
 ```
+
+- `web.oidc.clientID`: the client ID that the provider generated for the app
 
 Register the same redirect URI at the provider. Save the client secret in `/etc/monobuild/oidc-secret` with owner `monobuild` and mode 0600, then run `sudo systemctl restart monobuild`.
 
@@ -181,16 +200,16 @@ Run this in the workspace folder.
 ## 11. Update and remove
 
 - **Update:** install the new binary (step 1), then `sudo systemctl restart monobuild`. Running builds are cancelled.
-- **Change the configuration:** edit `daemon.yaml`, then `sudo systemctl restart monobuild`.
+- **Change the configuration:** edit `daemon.json`, then `sudo systemctl restart monobuild`.
 - **Remove:** `sudo systemctl disable --now monobuild`, delete `/etc/systemd/system/monobuild.service` and `/etc/monobuild`, run `sudo systemctl daemon-reload`, and delete `/var/lib/monobuild`, `/var/cache/monobuild` and the user (`sudo userdel monobuild`).
 
 ## Problems
 
 | Symptom | Cause and fix |
 |---|---|
-| The service does not start | Look at `sudo journalctl -u monobuild -n 50`. Often a file in `/etc/monobuild` that `monobuild` cannot read, or an error in `daemon.yaml`. |
+| The service does not start | Look at `sudo journalctl -u monobuild -n 50`. Often a file in `/etc/monobuild` that `monobuild` cannot read, or an error in `daemon.json`. |
 | A build fails with `Read-only file system` | The build writes outside the allowed folders. Add `ReadWritePaths=` to the unit, or change the build. |
-| The build cannot find a tool | Add its folder to `environment.PATH` in `daemon.yaml` and restart. |
+| The build cannot find a tool | Add its folder to `environment.PATH` in `daemon.json` and restart. |
 | The client: `x509: certificate signed by unknown authority` | Give the client `--daemon-ca` with the `cert.pem` of the server. |
 | The client: `UNAUTHENTICATED` | The token is wrong, or its entry is not in `remote.tokens`. |
 | The client: `FORBIDDEN` | The role of the token does not allow it (`read` cannot build). |

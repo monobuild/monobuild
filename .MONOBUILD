@@ -1,7 +1,9 @@
----
-
-commands:
-  - make build
-environment:
-  MONOBUILD_VERSION: develop
-label: main
+{
+  "commands": [
+    "make build"
+  ],
+  "environment": {
+    "MONOBUILD_VERSION": "develop"
+  },
+  "label": "main"
+}

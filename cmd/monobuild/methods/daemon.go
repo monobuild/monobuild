@@ -2,10 +2,10 @@ package methods
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"github.com/monobuild/monobuild/daemon"
@@ -27,5 +27,13 @@ func RunDaemon(configPath string) error {
 func PrintToken(name string) {
 	token, hash := daemon.NewToken()
 	fmt.Printf("token (give it to the client as MONOBUILD_CLI_DAEMON_TOKEN; it is not shown again):\n  %s\n\n", token)
-	fmt.Printf("entry for remote.tokens in the daemon configuration (role: read, build or admin):\n  - name: %s\n    role: build\n    sha256: %s\n", strconv.Quote(name), hash)
+	entry, err := json.Marshal(struct {
+		Name   string `json:"name"`
+		Role   string `json:"role"`
+		SHA256 string `json:"sha256"`
+	}{name, "build", hash})
+	if err != nil {
+		panic(err) // three strings always marshal
+	}
+	fmt.Printf("entry for remote.tokens in the daemon configuration (role: read, build or admin):\n  %s\n", entry)
 }

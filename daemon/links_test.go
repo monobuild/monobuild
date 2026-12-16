@@ -117,7 +117,7 @@ func TestUploadLinks(t *testing.T) {
 	client := NewClient(d.socket)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		".MONOBUILD":     "label: a\ncommands: [\"cat lib/lib.txt sub/up\", \"test -L lib\"]\n",
+		".MONOBUILD":     `{"label": "a", "commands": ["cat lib/lib.txt sub/up", "test -L lib"]}`,
 		"a.txt":          "from-a\n",
 		"shared/lib.txt": "from-lib\n",
 		"b.txt":          "from-b\n",
@@ -141,7 +141,7 @@ func TestUploadLinks(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"lib/lib.txt": "plain\n"})
 	must(os.Remove(filepath.Join(dir, "a.txt")))
 	symlink(t, "b.txt", filepath.Join(dir, "a.txt"))
-	writeFiles(t, dir, map[string]string{".MONOBUILD": "label: a\ncommands: [\"cat lib/lib.txt sub/up a.txt\", \"test ! -L lib\", \"test -L a.txt\"]\n"})
+	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "commands": ["cat lib/lib.txt sub/up a.txt", "test ! -L lib", "test -L a.txt"]}`})
 	if stdout, _ := runUpload(t, client, dir); stdout != "plain\nfrom-b\nfrom-b\n" {
 		t.Fatalf("second build: %q", stdout)
 	}

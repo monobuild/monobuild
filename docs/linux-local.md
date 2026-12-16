@@ -24,16 +24,24 @@ command -v monobuild
 
 ## 2. Write the daemon configuration
 
-The daemon reads `~/.config/monobuild/daemon.yaml` (or `$XDG_CONFIG_HOME/monobuild/daemon.yaml`). Create the folder and the file:
+The daemon reads `~/.config/monobuild/daemon.json` (or `$XDG_CONFIG_HOME/monobuild/daemon.json`). Create the folder and the file:
 
 ```sh
 mkdir -p ~/.config/monobuild
-cat > ~/.config/monobuild/daemon.yaml <<'YAML'
-allowedRoots: ["~/src"]      # folders that can contain workspaces; default: your home folder
-web:
-  listen: 127.0.0.1:7781     # the web UI, only on this machine
-YAML
+cat > ~/.config/monobuild/daemon.json <<'JSON'
+{
+  "allowedRoots": [
+    "~/src"
+  ],
+  "web": {
+    "listen": "127.0.0.1:7781"
+  }
+}
+JSON
 ```
+
+- `allowedRoots`: folders that can contain workspaces; default: your home folder
+- `web.listen`: the web UI, only on this machine
 
 Change `allowedRoots` to the folders where your repositories are. The daemon refuses builds in other folders.
 
@@ -96,7 +104,7 @@ If the repository has a mise configuration, run `mise trust` in it first. The da
 
 ## 8. Change the configuration
 
-Edit `daemon.yaml`, then restart the service:
+Edit `daemon.json`, then restart the service:
 
 ```sh
 monobuild daemon install

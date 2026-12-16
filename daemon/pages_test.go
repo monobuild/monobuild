@@ -20,9 +20,9 @@ func webBody(t *testing.T, url string) (int, string) {
 
 func TestOverviewPage(t *testing.T) {
 	d, web := startWeb(t)
-	done := d.create(t, d.workspace(t, "label: a\n"))
+	done := d.create(t, d.workspace(t, `{"label": "a"}`))
 	d.events(t, done.ID)
-	running := d.create(t, d.workspace(t, "label: a\ncommands: [\"sleep 30\"]\n"))
+	running := d.create(t, d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`))
 	t.Cleanup(func() { _ = NewClient(d.socket).Cancel(t.Context(), running.ID) })
 
 	status, body := webBody(t, web+"/")
@@ -44,8 +44,8 @@ func TestOverviewPage(t *testing.T) {
 func TestBuildPage(t *testing.T) {
 	d, web := startWeb(t)
 	dir := d.repo(t, map[string]string{
-		"a": "label: a\ncommands: [\"echo 'hello <b>'\", \"echo warn >&2\"]\n",
-		"b": "label: b\ndependencies: [a]\n",
+		"a": `{"label": "a", "commands": ["echo 'hello <b>'", "echo warn >&2"]}`,
+		"b": `{"label": "b", "dependencies": ["a"]}`,
 	})
 	build := d.create(t, dir)
 	d.events(t, build.ID)
@@ -69,7 +69,7 @@ func TestBuildPage(t *testing.T) {
 
 func TestOutputFragmentAppends(t *testing.T) {
 	d, web := startWeb(t)
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"echo one\", \"sleep 30\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["echo one", "sleep 30"]}`))
 	t.Cleanup(func() { _ = NewClient(d.socket).Cancel(t.Context(), build.ID) })
 	var body string
 	for range 100 { // wait for the first line
@@ -129,7 +129,7 @@ func TestStaticFilesRevalidate(t *testing.T) {
 func TestHistoryAtMaximum(t *testing.T) {
 	d, web := startWeb(t)
 	for range 2 {
-		d.events(t, d.create(t, d.workspace(t, "label: a\n")).ID)
+		d.events(t, d.create(t, d.workspace(t, `{"label": "a"}`)).ID)
 	}
 	_, body := webBody(t, web+"/fragments/history?limit=1")
 	if !strings.Contains(body, "Show more") || !strings.Contains(body, "limit=51") {

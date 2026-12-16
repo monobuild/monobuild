@@ -105,7 +105,7 @@ func TestRemoteToken(t *testing.T) {
 func TestRemoteRefusesLocalPath(t *testing.T) {
 	d, address, roots, token := startRemote(t)
 	client, _ := NewRemoteClient(address, token, roots)
-	dir := d.workspace(t, "label: a\n")
+	dir := d.workspace(t, `{"label": "a"}`)
 	var problem *Problem
 	if _, err := client.Create(t.Context(), request(dir)); !errors.As(err, &problem) || problem.Code != "WORKSPACE_TYPE_NOT_ALLOWED" {
 		t.Fatalf("got %v", err)

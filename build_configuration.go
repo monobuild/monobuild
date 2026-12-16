@@ -27,15 +27,15 @@ import (
 
 // BuildConfiguration contains information about how to build the software
 type BuildConfiguration struct {
-	Commands     []string          `yaml:"commands"`     // Command is the command to run
-	Environment  map[string]string `yaml:"environment"`  // A list of environment variables to add to the env of the forked process
-	Label        string            `yaml:"label"`        // Label is the name of the build configuration
-	Dependencies []string          `yaml:"dependencies"` // A list of dependencies to other build configurations
-	Parallel     bool              `yaml:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
-	Artifacts    []string          `yaml:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
+	Commands     []string          `json:"commands"`     // Command is the command to run
+	Environment  map[string]string `json:"environment"`  // A list of environment variables to add to the env of the forked process
+	Label        string            `json:"label"`        // Label is the name of the build configuration
+	Dependencies []string          `json:"dependencies"` // A list of dependencies to other build configurations
+	Parallel     bool              `json:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
+	Artifacts    []string          `json:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
 
-	directory string `yaml:"-"` // directory is used to store the directory of the build configuration
-	skip      bool   `yaml:"-"` // skip is a flag to skip configuration based on the limit flag
+	directory string `json:"-"` // directory is used to store the directory of the build configuration
+	skip      bool   `json:"-"` // skip is a flag to skip configuration based on the limit flag
 }
 
 // The String method is used to print values passed as an operand

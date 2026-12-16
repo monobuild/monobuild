@@ -34,7 +34,7 @@ func TestGetArtifacts(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	marker := "label: a\nartifacts: [\"out/*.txt\"]\ncommands: [\"mkdir -p out\", \"echo result > out/r.txt\"]\n"
+	marker := `{"label": "a", "artifacts": ["out/*.txt"], "commands": ["mkdir -p out", "echo result > out/r.txt"]}`
 	if err := os.WriteFile(filepath.Join(workspace, ".MONOBUILD"), []byte(marker), 0o644); err != nil {
 		t.Fatal(err)
 	}

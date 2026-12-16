@@ -14,18 +14,14 @@ import (
 	"gocloud.dev/blob/memblob"
 )
 
-const artifactMarker = `label: app
-dependencies: [lib]
-artifacts: ["dist/*.txt", "bin/app", "../outside", "missing/*"]
-commands: ["mkdir -p dist bin", "echo a > dist/a.txt", "echo b > dist/b.txt", "echo app > bin/app", "ln -s /etc/hosts dist/link.txt"]
-`
+const artifactMarker = `{"label": "app", "dependencies": ["lib"], "artifacts": ["dist/*.txt", "bin/app", "../outside", "missing/*"], "commands": ["mkdir -p dist bin", "echo a > dist/a.txt", "echo b > dist/b.txt", "echo app > bin/app", "ln -s /etc/hosts dist/link.txt"]}`
 
 func artifactWorkspace(t *testing.T, d *testDaemon) string {
 	t.Helper()
 	dir := d.workspace(t, artifactMarker)
 	writeFiles(t, dir, map[string]string{
-		"lib/.MONOBUILD":    "label: lib\nartifacts: [\"out.bin\"]\ncommands: [\"printf lib > out.bin\"]\n",
-		"broken/.MONOBUILD": "label: broken\ndependencies: [app]\nartifacts: [\"never\"]\ncommands: [\"touch never\", \"exit 1\"]\n",
+		"lib/.MONOBUILD":    `{"label": "lib", "artifacts": ["out.bin"], "commands": ["printf lib > out.bin"]}`,
+		"broken/.MONOBUILD": `{"label": "broken", "dependencies": ["app"], "artifacts": ["never"], "commands": ["touch never", "exit 1"]}`,
 	})
 	return dir
 }
@@ -76,7 +72,7 @@ func TestArtifacts(t *testing.T) {
 
 func TestArtifactLimit(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.Artifacts.MaxBytes = 10 })
-	dir := d.workspace(t, "label: a\nartifacts: [\"*.out\"]\ncommands: [\"printf 12345678 > a.out\", \"printf 12345678 > b.out\"]\n")
+	dir := d.workspace(t, `{"label": "a", "artifacts": ["*.out"], "commands": ["printf 12345678 > a.out", "printf 12345678 > b.out"]}`)
 	build := d.create(t, dir)
 	events := d.events(t, build.ID)
 	got := decode[Build](t, d.do(t, http.MethodGet, "/v1/builds/"+build.ID, nil))
@@ -87,7 +83,7 @@ func TestArtifactLimit(t *testing.T) {
 
 func TestArtifactsNeedHistory(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.History.Disabled = true })
-	events := d.events(t, d.create(t, d.workspace(t, "label: a\nartifacts: [\"x\"]\ncommands: [\"touch x\"]\n")).ID)
+	events := d.events(t, d.create(t, d.workspace(t, `{"label": "a", "artifacts": ["x"], "commands": ["touch x"]}`)).ID)
 	if !strings.Contains(output(events, "stderr"), "history is off") {
 		t.Fatalf("stderr %q", output(events, "stderr"))
 	}
@@ -95,7 +91,7 @@ func TestArtifactsNeedHistory(t *testing.T) {
 
 func TestArtifactDownloadInWebUI(t *testing.T) {
 	d, web := startWeb(t)
-	build := d.create(t, d.workspace(t, "label: a\nartifacts: [\"page.html\"]\ncommands: [\"echo '<script>alert(1)</script>' > page.html\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "artifacts": ["page.html"], "commands": ["echo '<script>alert(1)</script>' > page.html"]}`))
 	d.events(t, build.ID)
 	if _, body := webBody(t, web+"/builds/"+build.ID); !strings.Contains(body, `href="/builds/`+build.ID+`/artifacts/page.html" download`) {
 		t.Fatalf("no download link:\n%s", body)
@@ -128,7 +124,7 @@ func TestRemoveArtifacts(t *testing.T) {
 func TestArtifactsInUpload(t *testing.T) {
 	d := startDaemon(t, nil)
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{".MONOBUILD": "label: a\nartifacts: [\"out/*\"]\ncommands: [\"mkdir -p out\", \"echo hi > out/r.txt\"]\n"})
+	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "artifacts": ["out/*"], "commands": ["mkdir -p out", "echo hi > out/r.txt"]}`})
 	runUpload(t, NewClient(d.socket), dir)
 	list := decode[BuildList](t, d.do(t, http.MethodGet, "/v1/builds", nil))
 	if got := artifactPaths(list.Items[0].Artifacts); !slices.Equal(got, []string{"out/r.txt"}) {

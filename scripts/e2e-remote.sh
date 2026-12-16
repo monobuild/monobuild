@@ -35,39 +35,44 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -su
 "$MB" daemon token reader >"$S/R/reader.txt"
 BT=$(grep -o 'mbt_[A-Z0-9]*' "$S/R/builder.txt")
 RT=$(grep -o 'mbt_[A-Z0-9]*' "$S/R/reader.txt")
-BH=$(sed -n 's/.*sha256: //p' "$S/R/builder.txt")
-RH=$(sed -n 's/.*sha256: //p' "$S/R/reader.txt")
+BH=$(sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p' "$S/R/builder.txt")
+RH=$(sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p' "$S/R/reader.txt")
 printf 'DEPLOY_KEY=e2e-secret-value\n' >"$S/R/app.env"
 chmod 600 "$S/R/app.env"
 
-cat >"$S/L/daemon.yaml" <<Y
-socket: $SOCK
-allowedRoots: ["$S"]
-mise: {disabled: true}
-history: {directory: $S/L/history}
-uploads: {directory: $S/L/uploads}
-web: {listen: "127.0.0.1:$WEB_PORT"}
+cat >"$S/L/daemon.json" <<Y
+{
+  "socket": "$SOCK",
+  "allowedRoots": ["$S"],
+  "mise": {"disabled": true},
+  "history": {"directory": "$S/L/history"},
+  "uploads": {"directory": "$S/L/uploads"},
+  "web": {"listen": "127.0.0.1:$WEB_PORT"}
+}
 Y
-cat >"$S/R/daemon.yaml" <<Y
-socket: $RSOCK
-allowedRoots: ["$S/R"]
-mise: {disabled: true}
-history: {directory: $S/R/history}
-uploads: {directory: $S/R/uploads}
-artifacts: {bucket: "file://$S/R/bucket?create_dir=true"}
-secrets:
-  - {client: builder, path: $S/repo, file: $S/R/app.env}
-remote:
-  listen: "127.0.0.1:$REMOTE_PORT"
-  tlsCert: $S/R/cert.pem
-  tlsKey: $S/R/key.pem
-  tokens:
-    - {name: builder, sha256: $BH}
-    - {name: reader, role: read, sha256: $RH}
+cat >"$S/R/daemon.json" <<Y
+{
+  "socket": "$RSOCK",
+  "allowedRoots": ["$S/R"],
+  "mise": {"disabled": true},
+  "history": {"directory": "$S/R/history"},
+  "uploads": {"directory": "$S/R/uploads"},
+  "artifacts": {"bucket": "file://$S/R/bucket?create_dir=true"},
+  "secrets": [{"client": "builder", "path": "$S/repo", "file": "$S/R/app.env"}],
+  "remote": {
+    "listen": "127.0.0.1:$REMOTE_PORT",
+    "tlsCert": "$S/R/cert.pem",
+    "tlsKey": "$S/R/key.pem",
+    "tokens": [
+      {"name": "builder", "sha256": "$BH"},
+      {"name": "reader", "role": "read", "sha256": "$RH"}
+    ]
+  }
+}
 Y
-"$MB" daemon --daemon-config "$S/L/daemon.yaml" 2>"$S/L/log" &
+"$MB" daemon --daemon-config "$S/L/daemon.json" 2>"$S/L/log" &
 PIDS+=($!)
-"$MB" daemon --daemon-config "$S/R/daemon.yaml" 2>"$S/R/log" &
+"$MB" daemon --daemon-config "$S/R/daemon.json" 2>"$S/R/log" &
 PIDS+=($!)
 for _ in $(seq 50); do
 	[ -S "$SOCK" ] && [ -S "$RSOCK" ] && break
@@ -75,9 +80,7 @@ for _ in $(seq 50); do
 done
 
 cat >"$S/repo/.MONOBUILD" <<'Y'
-label: app
-artifacts: ["dist/*"]
-commands: ["mkdir -p dist", "echo built > dist/app.txt", "echo key=$DEPLOY_KEY", "echo ci=$CI", "cat ignore-link"]
+{"label": "app", "artifacts": ["dist/*"], "commands": ["mkdir -p dist", "echo built > dist/app.txt", "echo key=$DEPLOY_KEY", "echo ci=$CI", "cat ignore-link"]}
 Y
 echo "dist/" >"$S/repo/.gitignore"
 ln -s .gitignore "$S/repo/ignore-link" # inside the workspace: uploaded as a link

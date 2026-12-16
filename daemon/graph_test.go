@@ -11,7 +11,7 @@ import (
 // repo writes one marker per sub directory into a new workspace
 func (d *testDaemon) repo(t *testing.T, markers map[string]string) string {
 	t.Helper()
-	dir := d.workspace(t, "label: root\n")
+	dir := d.workspace(t, `{"label": "root"}`)
 	for name, marker := range markers {
 		sub := filepath.Join(dir, name)
 		if err := os.Mkdir(sub, 0o755); err != nil {
@@ -32,10 +32,10 @@ func (d *testDaemon) get(t *testing.T, id string) Build {
 func TestGraph(t *testing.T) {
 	d := startDaemon(t, nil)
 	dir := d.repo(t, map[string]string{
-		"a": "label: a\ncommands: [\"true\"]\n",
-		"b": "label: b\ndependencies: [a]\ncommands: [\"exit 2\"]\n",
-		"c": "label: c\ndependencies: [b]\n",
-		"x": "label: x\n",
+		"a": `{"label": "a", "commands": ["true"]}`,
+		"b": `{"label": "b", "dependencies": ["a"], "commands": ["exit 2"]}`,
+		"c": `{"label": "c", "dependencies": ["b"]}`,
+		"x": `{"label": "x"}`,
 	})
 	resp := d.do(t, http.MethodPost, "/v1/builds", BuildRequest{Workspace: Workspace{Type: WorkspaceLocalPath, Path: dir}, Limit: "c"})
 	build := decode[Build](t, resp)
@@ -64,8 +64,8 @@ func TestGraph(t *testing.T) {
 func TestOutputPerConfiguration(t *testing.T) {
 	d := startDaemon(t, nil)
 	dir := d.repo(t, map[string]string{
-		"a": "label: a\nparallel: true\ncommands: [\"echo from-a\"]\n",
-		"b": "label: b\nparallel: true\ncommands: [\"echo from-b\"]\n",
+		"a": `{"label": "a", "parallel": true, "commands": ["echo from-a"]}`,
+		"b": `{"label": "b", "parallel": true, "commands": ["echo from-b"]}`,
 	})
 	build := d.create(t, dir)
 	d.events(t, build.ID)
@@ -86,7 +86,7 @@ func TestOutputPerConfiguration(t *testing.T) {
 
 func TestOutputLimit(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.MaxOutputBytes = 10 })
-	build := d.create(t, d.workspace(t, "label: a\ncommands: [\"echo 0123456789abcdef\", \"echo more\"]\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["echo 0123456789abcdef", "echo more"]}`))
 	events := d.events(t, build.ID)
 	if got := output(events, "stdout"); got != "0123456789" {
 		t.Fatalf("output %q", got)
@@ -99,7 +99,7 @@ func TestOutputLimit(t *testing.T) {
 
 func TestUnknownConfigurationFilter(t *testing.T) {
 	d := startDaemon(t, nil)
-	build := d.create(t, d.workspace(t, "label: a\n"))
+	build := d.create(t, d.workspace(t, `{"label": "a"}`))
 	resp := d.do(t, http.MethodGet, "/v1/builds/"+build.ID+"/events?configuration=nope", nil)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("got %d", resp.StatusCode)

@@ -25,28 +25,28 @@ import (
 // OIDCConfig logs users in to the web UI with OpenID Connect, on the remote and on the Tailscale listener.
 // It replaces the token login of the web UI; the API keeps its bearer tokens.
 type OIDCConfig struct {
-	Issuer   string `yaml:"issuer"`   // Issuer is the URL of the provider; https, or http on localhost
-	ClientID string `yaml:"clientID"` // ClientID is the client at the provider
+	Issuer   string `json:"issuer"`   // Issuer is the URL of the provider; https, or http on localhost
+	ClientID string `json:"clientID"` // ClientID is the client at the provider
 	// ClientSecretFile holds the client secret (mode 0600); empty for a public client
-	ClientSecretFile string `yaml:"clientSecretFile"`
+	ClientSecretFile string `json:"clientSecretFile"`
 	// RedirectURL is the URL of /auth/callback on the remote listener as the browser sees it; needed with
 	// remote.listen. The Tailscale listener uses https://<its DNS name>/auth/callback.
-	RedirectURL string `yaml:"redirectURL"`
+	RedirectURL string `json:"redirectURL"`
 	// Group must be in the groups claim; default monobuild; an empty string lets each user of the issuer in
-	Group  *string  `yaml:"group"`
-	Scopes []string `yaml:"scopes"` // default openid, email, profile, groups
+	Group  *string  `json:"group"`
+	Scopes []string `json:"scopes"` // default openid, email, profile, groups
 }
 
 // TailscaleConfig serves the web UI on the tailnet, over HTTPS with a Tailscale certificate
 type TailscaleConfig struct {
-	Enabled  bool   `yaml:"enabled"`
-	Hostname string `yaml:"hostname"` // Hostname is the name of the node in the tailnet; needed, no default
+	Enabled  bool   `json:"enabled"`
+	Hostname string `json:"hostname"` // Hostname is the name of the node in the tailnet; needed, no default
 	// Dir keeps the state of the node; default DefaultTailscaleDirectory
-	Dir string `yaml:"dir"`
+	Dir string `json:"dir"`
 	// AuthKeyFile holds an auth key for the first start (mode 0600); empty logs a login URL
-	AuthKeyFile string `yaml:"authKeyFile"`
+	AuthKeyFile string `json:"authKeyFile"`
 	// Auth is owner (only the Tailscale user who owns the node) or oidc (web.oidc); default owner
-	Auth string `yaml:"auth"`
+	Auth string `json:"auth"`
 }
 
 // The values of TailscaleConfig.Auth

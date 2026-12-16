@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const slowMarker = "label: a\ncommands: [\"sleep 0.5\", \"echo hello\"]\n"
+const slowMarker = `{"label": "a", "commands": ["sleep 0.5", "echo hello"]}`
 
 func (d *testDaemon) waitStatus(t *testing.T, id string, want Status) {
 	t.Helper()
@@ -97,7 +97,7 @@ func TestQueueKeepsOtherOptions(t *testing.T) {
 
 func TestQueueRunAll(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.Queue.RunAll = true })
-	dir := d.workspace(t, "label: a\ncommands: [\"sleep 0.2\"]\n")
+	dir := d.workspace(t, `{"label": "a", "commands": ["sleep 0.2"]}`)
 	running := d.create(t, dir)
 	d.waitStatus(t, running.ID, StatusRunning)
 	for _, b := range []Build{d.create(t, dir), d.create(t, dir)} {
@@ -112,7 +112,7 @@ func TestQueueSupersedesWhileWaitingForSlot(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.MaxBuilds = 1 })
 	running := d.create(t, d.workspace(t, slowMarker))
 	d.waitStatus(t, running.ID, StatusRunning)
-	dir := d.workspace(t, "label: b\n")
+	dir := d.workspace(t, `{"label": "b"}`)
 	older := d.create(t, dir)
 	d.waitEvent(t, older.ID, EventQueued)
 	newer := d.create(t, dir)

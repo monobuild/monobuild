@@ -21,7 +21,7 @@ import (
 
 func loadWebConfig(t *testing.T, yaml string) (Config, error) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "daemon.yaml")
+	path := filepath.Join(t.TempDir(), "daemon.json")
 	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -30,48 +30,51 @@ func loadWebConfig(t *testing.T, yaml string) (Config, error) {
 
 func TestTailscaleConfig(t *testing.T) {
 	for yaml, want := range map[string]string{
-		"web:\n  tailscale:\n    enabled: true\n":                                   "hostname must be set",
-		"web:\n  tailscale:\n    enabled: true\n    hostname: \"a b\"\n":            "only letters",
-		"web:\n  tailscale:\n    enabled: true\n    hostname: mb\n    auth: x\n":    "auth must be owner or oidc",
-		"web:\n  tailscale:\n    enabled: true\n    hostname: mb\n    auth: oidc\n": "needs web.oidc",
-		"web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n":          "web.oidc is not used",
+		`{"web": {"tailscale": {"enabled": true}}}`:                                   "hostname must be set",
+		`{"web": {"tailscale": {"enabled": true, "hostname": "a b"}}}`:                "only letters",
+		`{"web": {"tailscale": {"enabled": true, "hostname": "mb", "auth": "x"}}}`:    "auth must be owner or oidc",
+		`{"web": {"tailscale": {"enabled": true, "hostname": "mb", "auth": "oidc"}}}`: "needs web.oidc",
+		`{"web": {"oidc": {"issuer": "https://id.example", "clientID": "c"}}}`:        "web.oidc is not used",
 	} {
 		if _, err := loadWebConfig(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", yaml, err, want)
 		}
 	}
-	cfg, err := loadWebConfig(t, "web:\n  tailscale:\n    hostname: ignored\n") // not enabled: nothing is checked or used
+	cfg, err := loadWebConfig(t, `{"web": {"tailscale": {"hostname": "ignored"}}}`) // not enabled: nothing is checked or used
 	if err != nil || cfg.Web.Tailscale.Enabled {
 		t.Fatalf("%+v, %v", cfg.Web.Tailscale, err)
 	}
-	cfg, err = loadWebConfig(t, "web:\n  tailscale:\n    enabled: true\n    hostname: build-box\n")
+	cfg, err = loadWebConfig(t, `{"web": {"tailscale": {"enabled": true, "hostname": "build-box"}}}`)
 	if err != nil || cfg.Web.Tailscale.Auth != TailscaleAuthOwner || filepath.Base(cfg.Web.Tailscale.Dir) != "tailscale" {
 		t.Fatalf("defaults %+v, %v", cfg.Web.Tailscale, err)
 	}
 }
 
 func TestOIDCConfig(t *testing.T) {
-	remote := "remote:\n  listen: \":7780\"\n  tlsCert: c\n  tlsKey: k\n  tokens: [{name: a, sha256: " + strings.Repeat("0", 64) + "}]\n"
+	// withRemote returns a configuration with a remote listener and the given web part
+	withRemote := func(web string) string {
+		return `{"remote": {"listen": ":7780", "tlsCert": "c", "tlsKey": "k", "tokens": [{"name": "a", "sha256": "` + strings.Repeat("0", 64) + `"}]}, "web": ` + web + `}`
+	}
 	for yaml, want := range map[string]string{
-		remote + "web:\n  oidc:\n    issuer: http://id.example\n    clientID: c\n    redirectURL: https://h/auth/callback\n": "must use https",
-		remote + "web:\n  oidc:\n    issuer: https://id.example\n    redirectURL: https://h/auth/callback\n":                 "clientID",
-		remote + "web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n":                                          "redirectURL",
-		remote + "web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n    redirectURL: http://h/auth/callback\n": "redirectURL",
+		withRemote(`{"oidc": {"issuer": "http://id.example", "clientID": "c", "redirectURL": "https://h/auth/callback"}}`): "must use https",
+		withRemote(`{"oidc": {"issuer": "https://id.example", "redirectURL": "https://h/auth/callback"}}`):                 "clientID",
+		withRemote(`{"oidc": {"issuer": "https://id.example", "clientID": "c"}}`):                                          "redirectURL",
+		withRemote(`{"oidc": {"issuer": "https://id.example", "clientID": "c", "redirectURL": "http://h/auth/callback"}}`): "redirectURL",
 	} {
 		if _, err := loadWebConfig(t, yaml); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", yaml, err, want)
 		}
 	}
-	cfg, err := loadWebConfig(t, remote+"web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n    redirectURL: https://h/auth/callback\n")
+	cfg, err := loadWebConfig(t, withRemote(`{"oidc": {"issuer": "https://id.example", "clientID": "c", "redirectURL": "https://h/auth/callback"}}`))
 	if err != nil || *cfg.Web.OIDC.Group != "monobuild" || len(cfg.Web.OIDC.Scopes) != 4 {
 		t.Fatalf("defaults %+v, %v", cfg.Web.OIDC, err)
 	}
-	cfg, err = loadWebConfig(t, remote+"web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n    redirectURL: https://h/auth/callback\n    group: \"\"\n")
+	cfg, err = loadWebConfig(t, withRemote(`{"oidc": {"issuer": "https://id.example", "clientID": "c", "redirectURL": "https://h/auth/callback", "group": ""}}`))
 	if err != nil || *cfg.Web.OIDC.Group != "" {
 		t.Fatalf("an empty group must stay empty: %v", err)
 	}
 	// on the tailnet only: no redirectURL needed, it comes from the DNS name of the node
-	if _, err := loadWebConfig(t, "web:\n  oidc:\n    issuer: https://id.example\n    clientID: c\n  tailscale:\n    enabled: true\n    hostname: mb\n    auth: oidc\n"); err != nil {
+	if _, err := loadWebConfig(t, `{"web": {"oidc": {"issuer": "https://id.example", "clientID": "c"}, "tailscale": {"enabled": true, "hostname": "mb", "auth": "oidc"}}}`); err != nil {
 		t.Fatal(err)
 	}
 }

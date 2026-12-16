@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"encoding/json/v2"
 )
 
 func TestCreateMarkerFile(t *testing.T) {
@@ -39,8 +39,10 @@ func TestCreateMarkerFileQuotesLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var marker struct{ Label string }
-	if err := yaml.Unmarshal(content, &marker); err != nil {
+	var marker struct {
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal(content, &marker); err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Base(dir); marker.Label != want {

@@ -16,7 +16,7 @@ func TestDaemonInfo(t *testing.T) {
 
 func TestCreateBuildErrors(t *testing.T) {
 	d := startDaemon(t, nil)
-	valid := d.workspace(t, "label: a\n")
+	valid := d.workspace(t, `{"label": "a"}`)
 	tests := []struct {
 		name   string
 		body   any
@@ -55,7 +55,7 @@ func TestValidationNamesField(t *testing.T) {
 
 func TestWorkspaceIsAllowedRoot(t *testing.T) {
 	d := startDaemon(t, nil)
-	if err := os.WriteFile(d.root+"/.MONOBUILD", []byte("label: a\n"), 0o644); err != nil {
+	if err := os.WriteFile(d.root+"/.MONOBUILD", []byte(`{"label": "a"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	d.create(t, d.root)

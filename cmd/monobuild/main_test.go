@@ -26,7 +26,7 @@ func runMain(t *testing.T, env []string, args ...string) (string, error) {
 }
 
 func TestFlagsAndEnvironment(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing.yaml")
+	missing := filepath.Join(t.TempDir(), "missing.json")
 	for _, test := range []struct {
 		name string
 		env  []string
