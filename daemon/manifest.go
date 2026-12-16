@@ -33,13 +33,17 @@ import (
 
 // Manifest lists the files of dir for an upload workspace. In a git repository these are the files that git
 // does not ignore; else all files except .git and .jj. Symbolic links and other special files are not uploaded:
-// skipped names them. With cacheFile, hashes of files that did not change since the last call are reused.
+// skipped names them. Files that a .monobuildignore file (gitignore syntax, in any folder) matches are left out.
+// With cacheFile, hashes of files that did not change since the last call are reused.
 func Manifest(dir, cacheFile string) (files []File, skipped []string, err error) {
 	paths, err := gitFiles(dir)
 	if err != nil {
 		if paths, err = walkFiles(dir); err != nil {
 			return nil, nil, err
 		}
+	}
+	if paths, err = applyIgnoreFiles(dir, paths); err != nil {
+		return nil, nil, err
 	}
 	var cache, next map[string]hashEntry
 	if cacheFile != "" {
@@ -91,6 +95,45 @@ func gitFiles(dir string) ([]string, error) {
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths), nil // a file with a merge conflict is listed one time per stage
+}
+
+// IgnoreFile is the name of the files that leave files out of an upload, in gitignore syntax
+const IgnoreFile = ".monobuildignore"
+
+// applyIgnoreFiles leaves out the paths that IgnoreFile files match. Git reads the syntax; its exclude rules skip
+// tracked files, so it lists the files of dir with a temporary empty repository, where no file is tracked.
+func applyIgnoreFiles(dir string, paths []string) ([]string, error) {
+	if !slices.ContainsFunc(paths, func(p string) bool { return p == IgnoreFile || strings.HasSuffix(p, "/"+IgnoreFile) }) {
+		return paths, nil
+	}
+	gitDir, err := os.MkdirTemp("", "monobuild-ignore")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(gitDir)
+	git := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		// only the IgnoreFile files count, not the git configuration of the user
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.Output()
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
+		}
+		return out, err
+	}
+	if _, err := git("init", "-q", "--bare", gitDir); err != nil {
+		return nil, fmt.Errorf("%s needs git: %w", IgnoreFile, err)
+	}
+	out, err := git("--git-dir="+gitDir, "--work-tree="+dir, "ls-files", "--others", "--exclude-per-directory="+IgnoreFile, "-z")
+	if err != nil {
+		return nil, fmt.Errorf("%s: git ls-files: %w", IgnoreFile, err)
+	}
+	allowed := make(map[string]bool)
+	for path := range bytes.SplitSeq(out, []byte{0}) {
+		allowed[string(path)] = true
+	}
+	return slices.DeleteFunc(paths, func(p string) bool { return !allowed[p] }), nil
 }
 
 func walkFiles(dir string) ([]string, error) {
