@@ -114,7 +114,7 @@ func TestPrepareTrust(t *testing.T) {
 	}
 	home, project := t.TempDir(), t.TempDir()
 	config := filepath.Join(project, "mise.toml")
-	if err := os.WriteFile(config, []byte("[env]\nMB_FROM_MISE = \"yes\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("[env]\nMB_FROM_MISE = \"yes\"\nMB_CI = \"{{ get_env(name='CI', default='') }}\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := append(os.Environ(),
@@ -145,5 +145,8 @@ func TestPrepareTrust(t *testing.T) {
 	}
 	if !slices.Contains(got, "MB_FROM_MISE=yes") {
 		t.Fatal("mise environment missing MB_FROM_MISE")
+	}
+	if !slices.Contains(got, "MB_CI=true") { // after the trust check mise sees CI
+		t.Fatalf("mise did not see CI: %q", got)
 	}
 }

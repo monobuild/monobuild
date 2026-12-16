@@ -134,11 +134,15 @@ While a build runs, newer commits wait; of several waiting commits only the newe
 
 If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory of each build configuration before the commands:
 
-1. `mise env` checks that the mise config is trusted. An untrusted config stops the build; run `mise trust` in that directory.
-2. `mise install` installs the tools, but only when `mise install --dry-run-code` reports a missing tool; otherwise nothing is shown. The daemon runs it without colors (`NO_COLOR=1`), because its output goes to the history and the web UI.
-3. The commands get the environment from `mise env`. Variables in the marker replace mise variables with the same name.
+1. **Trust check:** `mise env` checks that the mise configuration is trusted. An untrusted configuration stops the build; run `mise trust` in that directory. This call runs without the variable `CI`, because mise trusts every configuration when `CI` is set.
+2. **Tools:** `mise install` installs the tools, but only when `mise install --dry-run-code` reports a missing tool; otherwise nothing is shown. The daemon runs it without colors (`NO_COLOR=1`), because its output goes to the history and the web UI.
+3. **Environment:** the commands get the environment from `mise env`. Variables in the marker replace mise variables with the same name.
 
-mise also applies its global config. Use `--no-mise` to turn this off.
+The calls after the trust check (steps 2 and 3) get the full environment of the build, also `CI`. The daemon sets `CI=true` for its builds, so a mise configuration can act on it. Because the trust check runs without `CI`, a template must give a default: write `{{ get_env(name='CI', default='') }}`, not `{{ env.CI }}`, which fails when `CI` is not set.
+
+A failed trust check does not trust the configuration: the build stops before `mise install`, which would trust it. A second build fails the same way.
+
+mise also applies its global configuration. Use `--no-mise` to turn this off.
 
 ### Daemon
 

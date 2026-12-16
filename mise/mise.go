@@ -57,8 +57,11 @@ func (t *Tools) Prepare(ctx context.Context, configuration *monobuild.BuildConfi
 	dir := configuration.Directory()
 	vars, ok := t.envs[dir]
 	if !ok {
-		// mise install trusts the config automatically; mise env fails for an untrusted config, so it runs first
-		if _, err := t.run(ctx, dir, env, nil, "env", "--json"); err != nil {
+		// mise install trusts the config automatically; mise env fails for an untrusted config, so it runs first.
+		// Without CI: mise trusts every config when CI is set, and the daemon sets CI=true for the builds.
+		// The calls after the check get CI, so that mise configs can use it.
+		noCI := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "CI=") })
+		if _, err := t.run(ctx, dir, noCI, nil, "env", "--json"); err != nil {
 			return nil, err
 		}
 		// only when a tool is missing: mise install lists every tool, also the global ones, each time.
@@ -97,8 +100,7 @@ func (t *Tools) Prepare(ctx context.Context, configuration *monobuild.BuildConfi
 func (t *Tools) run(ctx context.Context, dir string, env []string, stderr io.Writer, args ...string) ([]byte, error) {
 	var errOut bytes.Buffer
 	cmd := exec.CommandContext(ctx, t.binary, args...)
-	// mise trusts every config when CI is set, and the daemon sets CI=true for the build commands
-	cmd.Dir, cmd.Env = dir, slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "CI=") })
+	cmd.Dir, cmd.Env = dir, env
 	cmd.Stderr = &errOut
 	if stderr != nil {
 		cmd.Stderr = io.MultiWriter(&errOut, stderr)
