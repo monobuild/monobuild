@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/monobuild/monobuild/daemon"
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/scm"
 )
 
@@ -36,7 +36,7 @@ func WatchSCM(o Options, interval time.Duration) error {
 		// shortcut: no hash cache, because each checkout has new modification times; every build hashes all files
 		return watchHere(ctx, dir, interval, func(ctx context.Context, work string) error { return d.build(ctx, work, dir, "", o) })
 	}
-	watch, err := d.client.CreateWatch(context.Background(), buildRequest(daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir}, o))
+	watch, err := d.client.CreateWatch(context.Background(), buildRequest(api.Workspace{Type: api.WorkspaceLocalPath, Path: dir}, o))
 	if err != nil {
 		return fmt.Errorf("daemon at %s: %w", d.address, err)
 	}

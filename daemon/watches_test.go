@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 // git runs git in dir with a fixed author
@@ -104,7 +106,7 @@ func TestWatchRefused(t *testing.T) {
 
 func TestRemoteRefusesWatches(t *testing.T) {
 	d, address, roots, token := startRemote(t)
-	client, _ := NewRemoteClient(address, token, roots)
+	client, _ := api.NewRemoteClient(address, token, roots)
 	dir := d.workspace(t, `{"label": "a"}`)
 	var problem *Problem
 	if _, err := client.CreateWatch(t.Context(), request(dir)); !errors.As(err, &problem) || problem.Code != "WATCH_NOT_ALLOWED" {

@@ -145,7 +145,7 @@ before=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 (cd "$S/w" && MONOBUILD_CLI_DAEMON_TOKEN=$BT exec "$CLI" --quiet --daemon "${R[@]}" --watch-interval 200ms watch scm) >"$S/w2.out" 2>&1 &
 WPID=$!
 sleep 1
-(cd "$S/w" && echo three >v.txt && git -c user.name=e -c user.email=e@example.com commit -qam three)
+(cd "$S/w" && echo three >v.txt && git -c user.name=e -c user.email=e@example.com commit -qam three && echo dirty >v.txt)
 for _ in $(seq 50); do grep -q 'succeeded\|failed' "$S/w2.out" && break; sleep 0.2; done
 kill -INT "$WPID"; wait "$WPID"
 RW=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')

@@ -369,6 +369,7 @@ Not developed yet:
 ||**Breaking:** markers and the daemon configuration are JSON (`daemon.json`); `mb-cli migrate` and `monobuild migrate` convert YAML files (temporary commands)|
 ||**Breaking:** flags without short forms; environment variables with the prefix `MONOBUILD_CLI_` (client) and `MONOBUILD_SERVER_` (daemon); no config file for the client|
 ||**Breaking:** the daemon accepts builds only from a client with the same major version (header `Monobuild-Client-Version`)|
+||**Breaking (Go library):** the client of the daemon API and its types are in the package `api`; the package `daemon` keeps aliases for the types|
 ||Build daemon on a Unix socket, as a user service (launchd, systemd); one build at a time per directory, a newer queued build replaces an older one; history of builds and output|
 ||Remote clients over TLS 1.3 with tokens and roles; the client uploads only changed files; `.monobuildignore` and safe symbolic links|
 ||Web UI: local, on the remote listener with a login, and on a tailnet with OpenID Connect|

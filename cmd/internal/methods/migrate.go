@@ -5,98 +5,21 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/monobuild/monobuild"
-	"github.com/monobuild/monobuild/daemon"
 	"go.yaml.in/yaml/v3"
 )
 
-// deprecation is printed by both migrations; with them goes the yaml dependency
-const deprecation = "monobuild: migrate is temporary; a later release removes it, so convert all YAML files now"
+// Deprecation is printed by both migrations; with them goes the yaml dependency
+const Deprecation = "monobuild: migrate is temporary; a later release removes it, so convert all YAML files now"
 
-// Migrate converts the YAML markers below the current directory to JSON, in place
-func Migrate(markerName string) error {
-	fmt.Fprintln(os.Stderr, deprecation)
-	dir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return err
-		}
-		marker := filepath.Join(path, markerName)
-		content, err := os.ReadFile(marker)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if jsontext.Value(content).IsValid() {
-			return nil // already converted
-		}
-		converted, err := yamlToJSON(content, &monobuild.BuildConfiguration{}, nil)
-		if err != nil {
-			return fmt.Errorf("%s: %w", marker, err)
-		}
-		if err := replaceFile(marker, converted); err != nil {
-			return err
-		}
-		fmt.Println("converted", marker)
-		return nil
-	})
-}
-
-// MigrateDaemonConfig converts the YAML daemon configuration (configPath or the default daemon.yaml) into a .json file next to it
-func MigrateDaemonConfig(configPath string) error {
-	fmt.Fprintln(os.Stderr, deprecation)
-	if configPath == "" {
-		p, err := daemon.DefaultConfigPath()
-		if err != nil {
-			return err
-		}
-		configPath = strings.TrimSuffix(p, ".json") + ".yaml"
-	}
-	ext := filepath.Ext(configPath)
-	if ext != ".yaml" && ext != ".yml" {
-		return fmt.Errorf("%s: give the YAML file with -daemon-config", configPath)
-	}
-	content, err := os.ReadFile(configPath)
-	if err != nil {
-		return err
-	}
-	converted, err := yamlToJSON(content, &daemon.Config{}, daemon.ConfigOptions)
-	if err != nil {
-		return fmt.Errorf("%s: %w", configPath, err)
-	}
-	target := strings.TrimSuffix(configPath, ext) + ".json"
-	file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // never overwrite a JSON configuration
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(converted)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Printf("converted %s to %s; check it, then delete %s and restart the daemon (with `monobuild install` if the service names the old file)\n", configPath, target, configPath)
-	return nil
-}
-
-// yamlToJSON decodes YAML into target as the YAML decoder did and returns target as indented JSON.
+// YAMLToJSON decodes YAML into target as the YAML decoder did and returns target as indented JSON.
 // Each scalar goes over as its text, so a string keeps its exact form (PORT: 08080), and the options
 // below let numbers, booleans and durations come from that text. An unknown key is an error,
 // because the JSON would drop it.
-func yamlToJSON(content []byte, target any, opts json.Options) ([]byte, error) {
+func YAMLToJSON(content []byte, target any, opts json.Options) ([]byte, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(content, &root); err != nil {
 		return nil, err
@@ -199,28 +122,4 @@ func hasComments(n *yaml.Node) bool {
 		}
 	}
 	return false
-}
-
-// replaceFile writes content to path through a temporary file and a rename and keeps the mode of path
-func replaceFile(path string, content []byte) error {
-	stat, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".monobuild-migrate-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // fails after the rename, which is fine
-	if _, err := tmp.Write(content); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), stat.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/scm"
 )
 
@@ -156,18 +157,6 @@ func DefaultConfigPath() (string, error) {
 	return filepath.Join(dir, "monobuild", "daemon.json"), nil
 }
 
-// DefaultSocket returns the default socket path: in XDG_RUNTIME_DIR, else in the user cache directory
-func DefaultSocket() (string, error) {
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		return filepath.Join(dir, "monobuild.sock"), nil
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "monobuild", "monobuild.sock"), nil
-}
-
 // ConfigOptions decode the configuration: an unknown member is an error, and a duration is a string such as "30m"
 var ConfigOptions = json.JoinOptions(
 	json.RejectUnknownMembers(true),
@@ -272,7 +261,7 @@ func (cfg *Config) setDefaults() error {
 		return err
 	}
 	if cfg.Socket == "" {
-		if cfg.Socket, err = DefaultSocket(); err != nil {
+		if cfg.Socket, err = api.DefaultSocket(); err != nil {
 			return err
 		}
 	}

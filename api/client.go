@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package daemon
+package api
 
 import (
 	"bytes"
@@ -26,6 +26,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -154,12 +156,17 @@ func (c *Client) Events(ctx context.Context, id string, handle func(Event) error
 // Run creates a build, writes its output to stdout and stderr and returns its result.
 // Cancelling ctx cancels the build; Run still waits for the build to finish.
 // If a newer build of the same workspace replaces the queued build, Run follows the newer build.
-// For an upload workspace, Run uploads the files that the daemon does not have.
+// For an upload workspace, Run uploads the files that the daemon does not have, from Workspace.Path.
 func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr io.Writer) error {
+	return c.RunFrom(ctx, request, request.Workspace.Path, stdout, stderr)
+}
+
+// RunFrom is Run with the files of an upload workspace in dir, for example a checkout of Workspace.Path
+func (c *Client) RunFrom(ctx context.Context, request BuildRequest, dir string, stdout, stderr io.Writer) error {
 	build, err := c.Create(ctx, request)
 	var problem *Problem
 	if errors.As(err, &problem) && problem.Code == "BLOBS_MISSING" {
-		if err := c.upload(request.Workspace, problem.Missing, stderr); err != nil {
+		if err := c.Upload(request.Workspace, dir, problem.Missing, stderr); err != nil {
 			return err
 		}
 		build, err = c.Create(ctx, request)
@@ -283,4 +290,16 @@ func (c *Client) send(ctx context.Context, method, path string, body any, want .
 		return nil, &problem
 	}
 	return nil, fmt.Errorf("%s %s: %s", method, path, resp.Status)
+}
+
+// DefaultSocket returns the default socket path: in XDG_RUNTIME_DIR, else in the user cache directory
+func DefaultSocket() (string, error) {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, "monobuild.sock"), nil
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "monobuild", "monobuild.sock"), nil
 }

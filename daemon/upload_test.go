@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -39,7 +41,7 @@ func hashOf(content string) string {
 
 func runUpload(t *testing.T, client *Client, dir string) (stdout, stderr string) {
 	t.Helper()
-	files, _, err := Manifest(dir, "")
+	files, _, err := api.Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func runUpload(t *testing.T, client *Client, dir string) (stdout, stderr string)
 
 func TestUploadBuild(t *testing.T) {
 	d := startDaemon(t, nil)
-	client := NewClient(d.socket)
+	client := api.NewClient(d.socket)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		".MONOBUILD":     `{"label": "root", "dependencies": ["lib"], "commands": ["./run.sh", "if test ! -e old.txt; then echo old gone; fi"]}`,
@@ -218,7 +220,7 @@ func TestManifest(t *testing.T) {
 	if err := os.Symlink("a.txt", filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	files, skipped, err := Manifest(dir, "")
+	files, skipped, err := api.Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +259,7 @@ func TestManifestGit(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
 		t.Fatal(err)
 	}
-	files, _, err := Manifest(dir, "")
+	files, _, err := api.Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}

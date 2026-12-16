@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package daemon
+package api
 
 import (
 	"bytes"
@@ -198,11 +198,11 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// upload sends the blobs that the daemon misses; it reports their number and size on stderr
-func (c *Client) upload(workspace Workspace, missing []string, stderr io.Writer) error {
+// Upload sends the blobs that the daemon misses, from the files of the workspace in dir; it reports their number and size on stderr
+func (c *Client) Upload(workspace Workspace, dir string, missing []string, stderr io.Writer) error {
 	paths := make(map[string]string, len(workspace.Files))
 	for _, f := range workspace.Files {
-		paths[f.SHA256] = filepath.Join(workspace.Path, filepath.FromSlash(f.Path))
+		paths[f.SHA256] = filepath.Join(dir, filepath.FromSlash(f.Path))
 	}
 	var size int64
 	for _, hash := range missing {
@@ -210,20 +210,20 @@ func (c *Client) upload(workspace Workspace, missing []string, stderr io.Writer)
 			size += info.Size()
 		}
 	}
-	fmt.Fprintf(stderr, "monobuild: uploading %d files (%s)\n", len(missing), formatBytes(size))
+	fmt.Fprintf(stderr, "monobuild: uploading %d files (%s)\n", len(missing), FormatBytes(size))
 	for _, hash := range missing {
 		path, ok := paths[hash]
 		if !ok {
 			return fmt.Errorf("the daemon asked for blob %s, which is not in the workspace", hash)
 		}
-		if err := c.putFile(hash, path); err != nil {
-			return fmt.Errorf("upload of %s: %w", strings.TrimPrefix(path, workspace.Path+string(filepath.Separator)), err)
+		if err := c.PutFile(hash, path); err != nil {
+			return fmt.Errorf("upload of %s: %w", strings.TrimPrefix(path, dir+string(filepath.Separator)), err)
 		}
 	}
 	return nil
 }
 
-func (c *Client) putFile(hash, path string) error {
+func (c *Client) PutFile(hash, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -236,7 +236,8 @@ func (c *Client) putFile(hash, path string) error {
 	return resp.Body.Close()
 }
 
-func formatBytes(n int64) string {
+// FormatBytes returns n in KiB, MiB or GiB for messages
+func FormatBytes(n int64) string {
 	switch {
 	case n >= 1<<20:
 		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 const secretValue = "s3cr3t-value"
@@ -138,7 +140,7 @@ func TestSecretsForUpload(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "commands": ["echo token=$APP_TOKEN"]}`})
 	d := startDaemon(t, func(cfg *Config) { cfg.Secrets = []SecretsConfig{{Path: dir, File: file}} })
-	if stdout, _ := runUpload(t, NewClient(d.socket), dir); stdout != "token=***\n" {
+	if stdout, _ := runUpload(t, api.NewClient(d.socket), dir); stdout != "token=***\n" {
 		t.Fatalf("stdout %q", stdout)
 	}
 }

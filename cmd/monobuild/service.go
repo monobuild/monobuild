@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"cmp"
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/daemon"
 	"github.com/monobuild/monobuild/service"
 )
@@ -55,7 +56,7 @@ func ServiceStatus(configPath string) error {
 	if cfgErr != nil {
 		return errors.Join(err, cfgErr)
 	}
-	info, infoErr := daemon.NewClient(cfg.Socket).Info(context.Background())
+	info, infoErr := api.NewClient(cfg.Socket).Info(context.Background())
 	if infoErr != nil {
 		fmt.Println("daemon: not reachable at", cfg.Socket)
 		return err

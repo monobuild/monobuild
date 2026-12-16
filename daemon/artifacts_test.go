@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monobuild/monobuild/api"
 	"gocloud.dev/blob/memblob"
 )
 
@@ -41,7 +42,7 @@ func TestArtifacts(t *testing.T) {
 			d := startDaemon(t, func(cfg *Config) { cfg.Artifacts.Bucket = bucket })
 			build := d.create(t, artifactWorkspace(t, d))
 			events := d.events(t, build.ID)
-			client := NewClient(d.socket)
+			client := api.NewClient(d.socket)
 
 			artifacts, err := client.Artifacts(t.Context(), build.ID)
 			if err != nil {
@@ -125,7 +126,7 @@ func TestArtifactsInUpload(t *testing.T) {
 	d := startDaemon(t, nil)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{".MONOBUILD": `{"label": "a", "artifacts": ["out/*"], "commands": ["mkdir -p out", "echo hi > out/r.txt"]}`})
-	runUpload(t, NewClient(d.socket), dir)
+	runUpload(t, api.NewClient(d.socket), dir)
 	list := decode[BuildList](t, d.do(t, http.MethodGet, "/v1/builds", nil))
 	if got := artifactPaths(list.Items[0].Artifacts); !slices.Equal(got, []string{"out/r.txt"}) {
 		t.Fatalf("artifacts %v", got)

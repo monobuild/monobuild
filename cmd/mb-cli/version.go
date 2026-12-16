@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package methods
+package main
 
 import (
 	"fmt"
@@ -23,7 +23,7 @@ import (
 // PrintHeader prints the name and the version unless quiet is set
 func PrintHeader(quiet bool) {
 	if !quiet {
-		fmt.Fprintln(os.Stdout, "monobuild")
+		fmt.Fprintln(os.Stdout, "mb-cli")
 		fmt.Fprintf(os.Stdout, "%s ( %s ) build on %s\n", version.Number, version.Commit, version.Date)
 	}
 }

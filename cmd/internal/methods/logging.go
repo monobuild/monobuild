@@ -12,12 +12,12 @@ func ConfigureLogging(name string) error {
 	if err := level.UnmarshalText([]byte(name)); err != nil {
 		return fmt.Errorf("log level: %w", err)
 	}
-	setLogger(level)
+	SetLogger(level)
 	return nil
 }
 
-// setLogger writes JSON to stderr, so that stdout keeps only the build output
-func setLogger(level slog.Level) {
+// SetLogger writes JSON to stderr, so that stdout keeps only the build output
+func SetLogger(level slog.Level) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 		AddSource: true,
 		Level:     level,

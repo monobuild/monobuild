@@ -119,8 +119,8 @@ func stagesOf(stages []*monobuild.Stage) []Stage {
 	return result
 }
 
-// configuration returns the node with the label, or nil
-func (info *Build) configuration(label string) *Configuration {
+// configurationOf returns the node of info with the label, or nil
+func configurationOf(info *Build, label string) *Configuration {
 	for i := range info.Stages {
 		for j := range info.Stages[i].Configurations {
 			if info.Stages[i].Configurations[j].Label == label {
@@ -271,7 +271,7 @@ func (b *build) emitLocked(configuration, stream string, p []byte) {
 	}
 	b.outputBytes[configuration] = b.maxOutput + 1
 	b.appendLocked(Event{Type: EventOutputTruncated, Configuration: configuration})
-	if c := b.info.configuration(configuration); c != nil {
+	if c := configurationOf(&b.info, configuration); c != nil {
 		c.OutputTruncated = true
 		b.saveLocked()
 	}
@@ -356,7 +356,7 @@ func (b *build) onEvent(e monobuild.Event) {
 		event.Error = e.Err.Error()
 	}
 	b.add(event, func(info *Build) {
-		c := info.configuration(e.Configuration)
+		c := configurationOf(info, e.Configuration)
 		if c == nil {
 			return
 		}

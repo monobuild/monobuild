@@ -22,6 +22,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 //go:embed web/templates
@@ -31,7 +33,7 @@ var templateFiles embed.FS
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"datetime": formatTime,
 	"duration": formatDuration,
-	"bytes":    formatBytes,
+	"bytes":    api.FormatBytes,
 	"query":    url.QueryEscape,
 }).ParseFS(templateFiles, "web/templates/*.html"))
 
@@ -115,7 +117,7 @@ func (s *Server) buildFor(w http.ResponseWriter, r *http.Request) *build {
 
 func (s *Server) newBuildView(b *build, selected string) buildView {
 	info := b.snapshot()
-	if info.configuration(selected) == nil {
+	if configurationOf(&info, selected) == nil {
 		selected = ""
 	}
 	view := buildView{Build: info, Graph: layoutGraph(info, selected), Live: !b.done(), Selected: selected, Version: s.version, Title: "Build " + info.ID}
@@ -146,7 +148,7 @@ func (s *Server) outputFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	configuration := r.URL.Query().Get("configuration")
-	if info := b.snapshot(); info.configuration(configuration) == nil {
+	if info := b.snapshot(); configurationOf(&info, configuration) == nil {
 		http.Error(w, "no configuration "+configuration, http.StatusNotFound)
 		return
 	}
@@ -162,7 +164,7 @@ func newOutputView(b *build, configuration string, start int) *outputView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	view := &outputView{BuildID: b.info.ID, Configuration: configuration, After: len(b.events)}
-	if c := b.info.configuration(configuration); c != nil {
+	if c := configurationOf(&b.info, configuration); c != nil {
 		view.Status = c.Status
 		view.Live = c.Status == ConfigurationPending || c.Status == ConfigurationRunning
 	}

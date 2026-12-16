@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 func webBody(t *testing.T, url string) (int, string) {
@@ -23,7 +25,7 @@ func TestOverviewPage(t *testing.T) {
 	done := d.create(t, d.workspace(t, `{"label": "a"}`))
 	d.events(t, done.ID)
 	running := d.create(t, d.workspace(t, `{"label": "a", "commands": ["sleep 30"]}`))
-	t.Cleanup(func() { _ = NewClient(d.socket).Cancel(t.Context(), running.ID) })
+	t.Cleanup(func() { _ = api.NewClient(d.socket).Cancel(t.Context(), running.ID) })
 
 	status, body := webBody(t, web+"/")
 	if status != http.StatusOK {
@@ -70,7 +72,7 @@ func TestBuildPage(t *testing.T) {
 func TestOutputFragmentAppends(t *testing.T) {
 	d, web := startWeb(t)
 	build := d.create(t, d.workspace(t, `{"label": "a", "commands": ["echo one", "sleep 30"]}`))
-	t.Cleanup(func() { _ = NewClient(d.socket).Cancel(t.Context(), build.ID) })
+	t.Cleanup(func() { _ = api.NewClient(d.socket).Cancel(t.Context(), build.ID) })
 	var body string
 	for range 100 { // wait for the first line
 		if _, body = webBody(t, web+"/builds/"+build.ID+"/output?configuration=a"); strings.Contains(body, "one") {

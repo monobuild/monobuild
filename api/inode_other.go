@@ -11,18 +11,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build unix
+//go:build !unix
 
-package daemon
+package api
 
-import (
-	"io/fs"
-	"syscall"
-)
+import "io/fs"
 
-func inode(info fs.FileInfo) uint64 {
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return uint64(st.Ino) // the type of Ino differs between systems
-	}
-	return 0
-}
+func inode(fs.FileInfo) uint64 { return 0 }

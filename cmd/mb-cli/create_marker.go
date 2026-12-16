@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"encoding/json/jsontext"

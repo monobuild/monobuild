@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 const slowMarker = `{"label": "a", "commands": ["sleep 0.5", "echo hello"]}`
@@ -132,7 +134,7 @@ func TestClientFollowsSupersedingBuild(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	result := make(chan error, 1)
-	go func() { result <- NewClient(d.socket).Run(context.Background(), request(dir), &stdout, &stderr) }()
+	go func() { result <- api.NewClient(d.socket).Run(context.Background(), request(dir), &stdout, &stderr) }()
 	for len(decode[BuildList](t, d.do(t, http.MethodGet, "/v1/builds?status=queued", nil)).Items) == 0 {
 		time.Sleep(10 * time.Millisecond)
 	}

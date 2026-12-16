@@ -55,7 +55,7 @@ func TestGraph(t *testing.T) {
 	if strings.Join(labels, " ") != "Stage 0:a Stage 0:root Stage 0:x Stage 1:b Stage 2:c" {
 		t.Fatalf("graph %v", labels)
 	}
-	b := got.configuration("b")
+	b := configurationOf(&got, "b")
 	if b.Error == "" || b.StartedAt == nil || b.FinishedAt == nil || b.Dependencies[0] != "a" {
 		t.Fatalf("b %+v", b)
 	}
@@ -92,7 +92,7 @@ func TestOutputLimit(t *testing.T) {
 		t.Fatalf("output %q", got)
 	}
 	info := d.get(t, build.ID)
-	if find(events, EventOutputTruncated).Configuration != "a" || !info.configuration("a").OutputTruncated {
+	if find(events, EventOutputTruncated).Configuration != "a" || !configurationOf(&info, "a").OutputTruncated {
 		t.Fatal("truncation not reported")
 	}
 }

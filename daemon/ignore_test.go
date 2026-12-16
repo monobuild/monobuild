@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 func manifestPaths(t *testing.T, dir string) []string {
 	t.Helper()
-	files, _, err := Manifest(dir, "")
+	files, _, err := api.Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,20 +36,20 @@ func TestIgnoreFileWithoutRepository(t *testing.T) {
 	needGit(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		IgnoreFile:            "*.log\n!keep.log\nassets/\n**/tmp\n",
-		"a.go":                "a",
-		"debug.log":           "d",
-		"keep.log":            "k",
-		"assets/big.bin":      "b",
-		"src/tmp/x":           "x",
-		"src/main.go":         "m",
-		"sub/" + IgnoreFile:   "local.txt\n",
-		"sub/local.txt":       "l",
-		"sub/kept.txt":        "k",
-		"other/local.txt":     "o", // the rule of sub/ applies only there
-		".jj/repo/store/file": "j",
+		api.IgnoreFile:          "*.log\n!keep.log\nassets/\n**/tmp\n",
+		"a.go":                  "a",
+		"debug.log":             "d",
+		"keep.log":              "k",
+		"assets/big.bin":        "b",
+		"src/tmp/x":             "x",
+		"src/main.go":           "m",
+		"sub/" + api.IgnoreFile: "local.txt\n",
+		"sub/local.txt":         "l",
+		"sub/kept.txt":          "k",
+		"other/local.txt":       "o", // the rule of sub/ applies only there
+		".jj/repo/store/file":   "j",
 	})
-	want := []string{IgnoreFile, "a.go", "keep.log", "other/local.txt", "src/main.go", "sub/" + IgnoreFile, "sub/kept.txt"}
+	want := []string{api.IgnoreFile, "a.go", "keep.log", "other/local.txt", "src/main.go", "sub/" + api.IgnoreFile, "sub/kept.txt"}
 	if got := manifestPaths(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -65,11 +67,11 @@ func TestIgnoreFileInRepository(t *testing.T) {
 	}
 	git("init", "-q")
 	writeFiles(t, dir, map[string]string{
-		".gitignore": "ignored.txt\n", IgnoreFile: "testdata/\n",
+		".gitignore": "ignored.txt\n", api.IgnoreFile: "testdata/\n",
 		"main.go": "m", "testdata/huge.bin": "h", "ignored.txt": "i",
 	})
 	git("add", "main.go", "testdata/huge.bin", ".gitignore")
-	want := []string{".gitignore", IgnoreFile, "main.go"} // tracked testdata is left out; .gitignore still counts
+	want := []string{".gitignore", api.IgnoreFile, "main.go"} // tracked testdata is left out; .gitignore still counts
 	if got := manifestPaths(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -82,8 +84,8 @@ func TestIgnoreFileNeedsGit(t *testing.T) {
 	if got := manifestPaths(t, dir); !slices.Equal(got, []string{"a.go"}) {
 		t.Fatalf("without an ignore file git is not needed: %v", got)
 	}
-	writeFiles(t, dir, map[string]string{IgnoreFile: "*.log\n"})
-	if _, _, err := Manifest(dir, ""); err == nil || !strings.Contains(err.Error(), "needs git") {
+	writeFiles(t, dir, map[string]string{api.IgnoreFile: "*.log\n"})
+	if _, _, err := api.Manifest(dir, ""); err == nil || !strings.Contains(err.Error(), "needs git") {
 		t.Fatalf("got %v", err)
 	}
 }

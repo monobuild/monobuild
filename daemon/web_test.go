@@ -5,13 +5,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 // startWeb runs a daemon with the web UI on a free loopback port and returns the UI address
 func startWeb(t *testing.T) (*testDaemon, string) {
 	t.Helper()
 	d := startDaemon(t, func(cfg *Config) { cfg.Web.Listen = "127.0.0.1:0" })
-	info, err := NewClient(d.socket).Info(context.Background())
+	info, err := api.NewClient(d.socket).Info(context.Background())
 	if err != nil || !strings.HasPrefix(info.WebURL, "http://127.0.0.1:") {
 		t.Fatalf("info %+v, %v", info, err)
 	}

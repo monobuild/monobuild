@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"syscall"
 
 	"github.com/monobuild/monobuild"
-	"github.com/monobuild/monobuild/daemon"
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/internal/version"
 )
 
@@ -21,7 +21,7 @@ func runInDaemon(dir string, o Options) error {
 	if err != nil {
 		return err
 	}
-	cacheFile, err := daemon.DefaultHashCache(dir)
+	cacheFile, err := api.DefaultHashCache(dir)
 	if err != nil {
 		cacheFile = "" // without a cache directory every file is hashed
 	}
@@ -39,9 +39,9 @@ func interruptible() (context.Context, context.CancelFunc) {
 
 // connection is a daemon that answered and has a compatible version
 type connection struct {
-	client  *daemon.Client
+	client  *api.Client
 	address string
-	info    daemon.Info
+	info    api.Info
 }
 
 // remote reports whether the daemon is on another machine, so it cannot read local directories
@@ -54,7 +54,7 @@ func connect(o Options) (connection, error) {
 		return connection{}, err
 	}
 	info, err := client.Info(context.Background())
-	var problem *daemon.Problem
+	var problem *api.Problem
 	if errors.As(err, &problem) { // the daemon answered, for example with a refused token
 		return connection{}, fmt.Errorf("daemon at %s: %w", address, err)
 	}
@@ -70,26 +70,26 @@ func connect(o Options) (connection, error) {
 // build sends the build of the files in src to the daemon and shows its output; path is the directory that the
 // daemon builds or, for a remote daemon, the client path of the upload (src can be a checkout of path); ctx cancels the build
 func (d connection) build(ctx context.Context, src, path, cacheFile string, o Options) error {
-	workspace := daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: path}
+	workspace := api.Workspace{Type: api.WorkspaceLocalPath, Path: path}
 	if d.remote() {
 		if err := checkLabels(src, o, d.info.Labels); err != nil {
 			return fmt.Errorf("daemon at %s: %w", d.address, err)
 		}
-		files, skipped, err := daemon.Manifest(src, cacheFile)
+		files, skipped, err := api.Manifest(src, cacheFile)
 		if err != nil {
 			return err
 		}
 		for _, p := range skipped {
 			fmt.Fprintf(os.Stderr, "monobuild: not uploaded: %s\n", p)
 		}
-		workspace = daemon.Workspace{Type: daemon.WorkspaceUpload, Path: path, Files: files}
+		workspace = api.Workspace{Type: api.WorkspaceUpload, Path: path, Files: files}
 	}
-	return d.client.Run(ctx, buildRequest(workspace, o), os.Stdout, os.Stderr)
+	return d.client.RunFrom(ctx, buildRequest(workspace, o), src, os.Stdout, os.Stderr)
 }
 
 // buildRequest returns the request for the workspace with the build options of o
-func buildRequest(workspace daemon.Workspace, o Options) daemon.BuildRequest {
-	return daemon.BuildRequest{
+func buildRequest(workspace api.Workspace, o Options) api.BuildRequest {
+	return api.BuildRequest{
 		Workspace:          workspace,
 		Limit:              o.Limit,
 		DisableParallelism: o.NoParallelism,
@@ -99,14 +99,14 @@ func buildRequest(workspace daemon.Workspace, o Options) daemon.BuildRequest {
 }
 
 // daemonClient returns a client for o.DaemonAddress: a socket path or the https URL of a remote daemon
-func daemonClient(o Options) (*daemon.Client, string, error) {
+func daemonClient(o Options) (*api.Client, string, error) {
 	address := o.DaemonAddress
 	if address == "" {
-		socket, err := daemon.DefaultSocket()
-		return daemon.NewClient(socket), socket, err
+		socket, err := api.DefaultSocket()
+		return api.NewClient(socket), socket, err
 	}
 	if !strings.Contains(address, "://") {
-		return daemon.NewClient(address), address, nil
+		return api.NewClient(address), address, nil
 	}
 	var roots *x509.CertPool
 	if ca := o.DaemonCA; ca != "" {
@@ -119,7 +119,7 @@ func daemonClient(o Options) (*daemon.Client, string, error) {
 			return nil, address, fmt.Errorf("%s: no PEM certificate", ca)
 		}
 	}
-	client, err := daemon.NewRemoteClient(address, o.DaemonToken, roots)
+	client, err := api.NewRemoteClient(address, o.DaemonToken, roots)
 	return client, address, err
 }
 

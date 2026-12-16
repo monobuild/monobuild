@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/monobuild/monobuild/cmd/internal/methods"
 	"github.com/monobuild/monobuild/daemon"
 	"github.com/monobuild/monobuild/internal/version"
 )
@@ -18,7 +19,7 @@ func RunDaemon(configPath string) error {
 	if err != nil {
 		return err
 	}
-	setLogger(cfg.LogLevel)
+	methods.SetLogger(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return daemon.New(cfg, version.Number).Serve(ctx)

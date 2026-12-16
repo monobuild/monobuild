@@ -1,4 +1,4 @@
-package methods
+package main
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/daemon"
 )
 
@@ -29,7 +30,7 @@ func TestGetArtifacts(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- daemon.New(cfg, "test").Serve(ctx) }()
 	t.Cleanup(func() { cancel(); <-served })
-	client := daemon.NewClient(cfg.Socket)
+	client := api.NewClient(cfg.Socket)
 	for _, err := client.Info(ctx); err != nil; _, err = client.Info(ctx) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -38,12 +39,12 @@ func TestGetArtifacts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace, ".MONOBUILD"), []byte(marker), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	request := daemon.BuildRequest{Workspace: daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: workspace}}
+	request := api.BuildRequest{Workspace: api.Workspace{Type: api.WorkspaceLocalPath, Path: workspace}}
 	build, err := client.Create(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Events(ctx, build.ID, func(daemon.Event) error { return nil }); err != nil { // returns at the end of the build
+	if err := client.Events(ctx, build.ID, func(api.Event) error { return nil }); err != nil { // returns at the end of the build
 		t.Fatal(err)
 	}
 

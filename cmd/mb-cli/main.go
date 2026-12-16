@@ -56,7 +56,7 @@ func main() {
 }
 
 func run() error {
-	var o methods.Options
+	var o Options
 	flag.SetEnvPrefix("MONOBUILD_CLI")
 	flag.BoolVar(&o.NoParallelism, "no-parallelism", false, "disable parallel execution of steps")
 	flag.BoolVar(&o.Quiet, "quiet", false, "do not show the header (name and version)")
@@ -90,14 +90,14 @@ func run() error {
 	}
 	c := methods.Commands{Program: "mb-cli", Verbs: flag.GetVerbs()}
 	return c.Run(map[string]any{
-		"":        c.Without(0, func() error { return methods.Run(o) }),
-		"init":    c.Without(1, func() error { return methods.CreateMarkerFile(o.Marker) }),
-		"migrate": c.Without(1, func() error { return methods.Migrate(o.Marker) }),
+		"":        c.Without(0, func() error { return Run(o) }),
+		"init":    c.Without(1, func() error { return CreateMarkerFile(o.Marker) }),
+		"migrate": c.Without(1, func() error { return Migrate(o.Marker) }),
 		"help":    c.Without(1, func() error { flag.Usage(); return nil }),
 		"watch": map[string]any{
 			"scm": map[string]any{
-				"":     c.Without(2, func() error { return methods.WatchSCM(o, *interval) }),
-				"stop": c.Without(3, func() error { return methods.WatchSCMStop(o) }),
+				"":     c.Without(2, func() error { return WatchSCM(o, *interval) }),
+				"stop": c.Without(3, func() error { return WatchSCMStop(o) }),
 			},
 		},
 		"artifact": map[string]any{
@@ -106,7 +106,7 @@ func run() error {
 				if err != nil {
 					return err
 				}
-				return methods.GetArtifacts(o, args[0], *output, *force)
+				return GetArtifacts(o, args[0], *output, *force)
 			},
 		},
 	})

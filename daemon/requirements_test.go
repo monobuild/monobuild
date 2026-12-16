@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 // requiresWorkspace has a root that needs the label xcode and a lib without requirements
@@ -19,7 +21,7 @@ func requiresWorkspace(t *testing.T, d *testDaemon) string {
 
 func TestRequirementsRefused(t *testing.T) {
 	d := startDaemon(t, func(cfg *Config) { cfg.Labels = []string{"linux-box"} })
-	info, err := NewClient(d.socket).Info(context.Background())
+	info, err := api.NewClient(d.socket).Info(context.Background())
 	if err != nil || !slices.Contains(info.Labels, "linux-box") || !slices.ContainsFunc(info.Labels, func(l string) bool { return strings.HasPrefix(l, "os:") }) {
 		t.Fatalf("labels %v, %v", info.Labels, err)
 	}
@@ -35,7 +37,7 @@ func TestRequirementsSkipUnmet(t *testing.T) {
 	r := request(requiresWorkspace(t, d))
 	r.SkipUnmet = true
 	build := d.createWith(t, r)
-	if c := build.configuration("app"); c == nil || c.Status != ConfigurationUnmet || c.Error != "missing labels xcode" {
+	if c := configurationOf(&build, "app"); c == nil || c.Status != ConfigurationUnmet || c.Error != "missing labels xcode" {
 		t.Fatalf("graph at create: %+v", c)
 	}
 	events := d.events(t, build.ID)
@@ -45,12 +47,12 @@ func TestRequirementsSkipUnmet(t *testing.T) {
 		t.Fatalf("no unmet event: %+v", events)
 	}
 	done := decode[Build](t, d.do(t, http.MethodGet, "/v1/builds/"+build.ID, nil))
-	if done.Status != StatusSucceeded || done.configuration("lib").Status != ConfigurationSucceeded || done.configuration("app").Status != ConfigurationUnmet {
+	if done.Status != StatusSucceeded || configurationOf(&done, "lib").Status != ConfigurationSucceeded || configurationOf(&done, "app").Status != ConfigurationUnmet {
 		t.Fatalf("final %+v", done)
 	}
 
 	var stderr bytes.Buffer // the client names the skipped configuration
-	if err := NewClient(d.socket).Run(context.Background(), r, &bytes.Buffer{}, &stderr); err != nil || !strings.Contains(stderr.String(), "app skipped: missing labels xcode") {
+	if err := api.NewClient(d.socket).Run(context.Background(), r, &bytes.Buffer{}, &stderr); err != nil || !strings.Contains(stderr.String(), "app skipped: missing labels xcode") {
 		t.Fatalf("client: %v %q", err, stderr.String())
 	}
 }

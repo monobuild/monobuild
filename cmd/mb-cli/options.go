@@ -1,4 +1,4 @@
-package methods
+package main
 
 // Options are the CLI settings from the flags and the MONOBUILD_CLI_* variables
 type Options struct {

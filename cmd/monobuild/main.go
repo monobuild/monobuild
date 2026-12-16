@@ -65,18 +65,18 @@ func run() error {
 	}
 	c := methods.Commands{Program: "monobuild", Verbs: flag.GetVerbs()}
 	return c.Run(map[string]any{
-		"":          c.Without(0, func() error { return methods.RunDaemon(*daemonConfig) }),
-		"install":   c.Without(1, func() error { return methods.InstallService(*binary, *daemonConfig) }),
-		"uninstall": c.Without(1, methods.UninstallService),
-		"status":    c.Without(1, func() error { return methods.ServiceStatus(*daemonConfig) }),
-		"migrate":   c.Without(1, func() error { return methods.MigrateDaemonConfig(*daemonConfig) }),
+		"":          c.Without(0, func() error { return RunDaemon(*daemonConfig) }),
+		"install":   c.Without(1, func() error { return InstallService(*binary, *daemonConfig) }),
+		"uninstall": c.Without(1, UninstallService),
+		"status":    c.Without(1, func() error { return ServiceStatus(*daemonConfig) }),
+		"migrate":   c.Without(1, func() error { return MigrateDaemonConfig(*daemonConfig) }),
 		"help":      c.Without(1, func() error { flag.Usage(); return nil }),
 		"token": func(context.Context) error {
 			args, err := c.Operands(1, "name")
 			if err != nil {
 				return err
 			}
-			methods.PrintToken(args[0])
+			PrintToken(args[0])
 			return nil
 		},
 	})

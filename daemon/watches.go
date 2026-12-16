@@ -51,7 +51,7 @@ func (s *Server) createWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if request.Workspace.Type != WorkspaceLocalPath {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
-			map[string]FieldError{"workspace.type": {request.Workspace.Type, "must be " + WorkspaceLocalPath}})
+			map[string]FieldError{"workspace.type": {Value: request.Workspace.Type, Error: "must be " + WorkspaceLocalPath}})
 		return
 	}
 	path, ok := s.localPath(w, r, request.Workspace.Path)

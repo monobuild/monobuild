@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 // fakeIssuer is an OpenID Connect provider with one key, after the one of tikmar. It sends an ID token for sub
@@ -107,7 +109,7 @@ func startOIDC(t *testing.T, issuer string) (address string, roots *x509.CertPoo
 		cfg.Web.OIDC = &OIDCConfig{Issuer: issuer, ClientID: "monobuild", RedirectURL: "https://monobuild.test/auth/callback",
 			Group: &group, Scopes: []string{"openid", "groups"}}
 	})
-	info, err := NewClient(d.socket).Info(context.Background())
+	info, err := api.NewClient(d.socket).Info(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +168,7 @@ func TestOIDCLogin(t *testing.T) {
 	if resp, _ := browse(t, client, http.MethodPost, address+"/login", url.Values{"token": {token}}, nil); resp.StatusCode == http.StatusSeeOther {
 		t.Fatal("the token login still works")
 	}
-	api, err := NewRemoteClient(address, token, roots)
+	api, err := api.NewRemoteClient(address, token, roots)
 	if err != nil {
 		t.Fatal(err)
 	}

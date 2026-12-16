@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 // selfSigned writes a certificate for 127.0.0.1 and its key into dir and returns a pool that trusts it
@@ -66,7 +69,7 @@ func startRemote(t *testing.T) (d *testDaemon, address string, roots *x509.CertP
 	d = startDaemon(t, func(cfg *Config) {
 		cfg.Remote = RemoteConfig{Listen: "127.0.0.1:0", TLSCert: certFile, TLSKey: keyFile, Tokens: []TokenConfig{{Name: "laptop", SHA256: hash}}}
 	})
-	info, err := NewClient(d.socket).Info(context.Background())
+	info, err := api.NewClient(d.socket).Info(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +81,7 @@ func startRemote(t *testing.T) (d *testDaemon, address string, roots *x509.CertP
 
 func TestRemoteToken(t *testing.T) {
 	_, address, roots, token := startRemote(t)
-	client, err := NewRemoteClient(address, token, roots)
+	client, err := api.NewRemoteClient(address, token, roots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,13 +89,14 @@ func TestRemoteToken(t *testing.T) {
 		t.Fatalf("info %+v, %v", info, err)
 	}
 
-	wrong, _ := NewRemoteClient(address, token+"x", roots)
+	wrong, _ := api.NewRemoteClient(address, token+"x", roots)
 	var problem *Problem
 	if _, err := wrong.Info(t.Context()); !errors.As(err, &problem) || problem.Code != "UNAUTHENTICATED" {
 		t.Fatalf("wrong token: %v", err)
 	}
 
-	resp, err := wrong.http.Get(address + "/v1/daemon") // no Authorization header
+	plain := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
+	resp, err := plain.Get(address + "/v1/daemon") // no Authorization header
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,20 +108,20 @@ func TestRemoteToken(t *testing.T) {
 
 func TestRemoteRefusesLocalPath(t *testing.T) {
 	d, address, roots, token := startRemote(t)
-	client, _ := NewRemoteClient(address, token, roots)
+	client, _ := api.NewRemoteClient(address, token, roots)
 	dir := d.workspace(t, `{"label": "a"}`)
 	var problem *Problem
 	if _, err := client.Create(t.Context(), request(dir)); !errors.As(err, &problem) || problem.Code != "WORKSPACE_TYPE_NOT_ALLOWED" {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := NewClient(d.socket).Create(t.Context(), request(dir)); err != nil {
+	if _, err := api.NewClient(d.socket).Create(t.Context(), request(dir)); err != nil {
 		t.Fatalf("socket must still allow localPath: %v", err)
 	}
 }
 
 func TestRemoteUntrustedCertificate(t *testing.T) {
 	_, address, _, token := startRemote(t)
-	client, _ := NewRemoteClient(address, token, nil)
+	client, _ := api.NewRemoteClient(address, token, nil)
 	var unknown x509.UnknownAuthorityError
 	if _, err := client.Info(t.Context()); !errors.As(err, &unknown) {
 		t.Fatalf("got %v, want an unknown authority error", err)
@@ -126,7 +130,7 @@ func TestRemoteUntrustedCertificate(t *testing.T) {
 
 func TestNewRemoteClientChecks(t *testing.T) {
 	for _, c := range []struct{ address, token string }{{"http://host:1", "t"}, {"https://", "t"}, {"https://host:1", ""}} {
-		if _, err := NewRemoteClient(c.address, c.token, nil); err == nil {
+		if _, err := api.NewRemoteClient(c.address, c.token, nil); err == nil {
 			t.Errorf("%+v: expected error", c)
 		}
 	}

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monobuild/monobuild/api"
 )
 
 func problemCode(t *testing.T, resp *http.Response) (int, string) {
@@ -23,7 +25,7 @@ func TestUploadFileTooLarge(t *testing.T) {
 	big := strings.Repeat("x", 11)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"big.bin": big})
-	err := NewClient(d.socket).putFile(hashOf(big), filepath.Join(dir, "big.bin")) // with Content-Length: refused before the body
+	err := api.NewClient(d.socket).PutFile(hashOf(big), filepath.Join(dir, "big.bin")) // with Content-Length: refused before the body
 	if problem, ok := errors.AsType[*Problem](err); !ok || problem.Code != "FILE_TOO_LARGE" {
 		t.Fatalf("file over the limit: %v", err)
 	}

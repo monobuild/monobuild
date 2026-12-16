@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/monobuild/monobuild"
+	"github.com/monobuild/monobuild/api"
 	"github.com/monobuild/monobuild/internal/version"
 )
 
@@ -132,7 +133,7 @@ func (s *Server) decodeBuildRequest(w http.ResponseWriter, r *http.Request) (Bui
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeProblem(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the request is larger than "+formatBytes(maxRequestBytes), nil)
+			writeProblem(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the request is larger than "+api.FormatBytes(maxRequestBytes), nil)
 			return request, false
 		}
 		writeProblem(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
@@ -150,7 +151,7 @@ func (s *Server) localPath(w http.ResponseWriter, r *http.Request, path string) 
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
-			map[string]FieldError{"workspace.path": {path, err.Error()}})
+			map[string]FieldError{"workspace.path": {Value: path, Error: err.Error()}})
 		return "", false
 	}
 	if err := s.allowed(resolved); err != nil {
@@ -166,41 +167,42 @@ func validate(request BuildRequest) map[string]FieldError {
 	switch request.Workspace.Type {
 	case WorkspaceLocalPath:
 		if !filepath.IsAbs(request.Workspace.Path) {
-			invalid["workspace.path"] = FieldError{request.Workspace.Path, "must be an absolute path"}
+			invalid["workspace.path"] = FieldError{Value: request.Workspace.Path, Error: "must be an absolute path"}
 		}
 		if len(request.Workspace.Files) > 0 {
-			invalid["workspace.files"] = FieldError{len(request.Workspace.Files), "must be empty for " + WorkspaceLocalPath}
+			invalid["workspace.files"] = FieldError{Value: len(request.Workspace.Files), Error: "must be empty for " + WorkspaceLocalPath}
 		}
 	case WorkspaceUpload:
 		if request.Workspace.Path == "" {
-			invalid["workspace.path"] = FieldError{"", "must not be empty"}
+			invalid["workspace.path"] = FieldError{Value: "", Error: "must not be empty"}
 		}
 		if len(request.Workspace.Files) == 0 {
-			invalid["workspace.files"] = FieldError{0, "must not be empty"}
+			invalid["workspace.files"] = FieldError{Value: 0, Error: "must not be empty"}
 		}
 		seen := make(map[string]bool, len(request.Workspace.Files))
 		for i, f := range request.Workspace.Files {
 			field := fmt.Sprintf("workspace.files[%d]", i)
 			// paths come from another machine: only plain relative paths inside the workspace
 			if !fs.ValidPath(f.Path) || f.Path == "." || !filepath.IsLocal(filepath.FromSlash(f.Path)) || seen[f.Path] {
-				invalid[field+".path"] = FieldError{f.Path, "must be a unique relative path with slashes, without . or .. elements"}
+				invalid[field+".path"] = FieldError{Value: f.Path, Error: "must be a unique relative path with slashes, without . or .. elements"}
 			}
 			seen[f.Path] = true
 			switch {
 			case f.Link != "" && (f.SHA256 != "" || f.Executable):
-				invalid[field] = FieldError{f.Path, "a link has no sha256 and is not executable"}
+				invalid[field] = FieldError{Value: f.Path, Error: "a link has no sha256 and is not executable"}
 			case f.Link != "" && path.Base(f.Path) == cmp.Or(request.MarkerName, monobuild.DefaultMarkerName):
-				invalid[field+".link"] = FieldError{f.Link, "a marker file must be a regular file"}
+				invalid[field+".link"] = FieldError{Value: f.Link, Error: "a marker file must be a regular file"}
 			case f.Link == "" && !validHash(f.SHA256):
-				invalid[field+".sha256"] = FieldError{f.SHA256, "must be 64 lowercase hex digits"}
+				invalid[field+".sha256"] = FieldError{Value: f.SHA256, Error: "must be 64 lowercase hex digits"}
 			}
 		}
-		if _, refused := CheckLinks(request.Workspace.Files); len(refused) > 0 {
-			invalid["workspace.files"] = FieldError{refused[0].Path, fmt.Sprintf("%d entries are links that can resolve outside the workspace, "+
+		if _, refused := api.CheckLinks(request.Workspace.Files); len(refused) > 0 {
+			invalid["workspace.files"] = FieldError{Value: refused[0].Path, Error: fmt.Sprintf("%d entries are links that can resolve outside the workspace, "+
 				"or are below a link; a link target must be relative, with .. elements only at its start", len(refused))}
+
 		}
 	default:
-		invalid["workspace.type"] = FieldError{request.Workspace.Type, "must be " + WorkspaceLocalPath + " or " + WorkspaceUpload}
+		invalid["workspace.type"] = FieldError{Value: request.Workspace.Type, Error: "must be " + WorkspaceLocalPath + " or " + WorkspaceUpload}
 	}
 	return invalid
 }
@@ -240,7 +242,7 @@ func (s *Server) uploadGraph(request BuildRequest) (*monobuild.MonoBuild, error)
 
 // putBlob stores the content of one file of an upload workspace
 func writeTooLarge(w http.ResponseWriter, r *http.Request, limit int64) {
-	writeProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is larger than uploads.maxFileBytes ("+formatBytes(limit)+")", nil)
+	writeProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is larger than uploads.maxFileBytes ("+api.FormatBytes(limit)+")", nil)
 }
 
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +252,7 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 	hash := r.PathValue("sha256")
 	if !validHash(hash) {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
-			map[string]FieldError{"sha256": {hash, "must be 64 lowercase hex digits"}})
+			map[string]FieldError{"sha256": {Value: hash, Error: "must be 64 lowercase hex digits"}})
 		return
 	}
 	limit := s.cfg.Uploads.MaxFileBytes
@@ -265,7 +267,7 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 		writeTooLarge(w, r, limit)
 	case errors.Is(err, errUploadsFull):
 		writeProblem(w, r, http.StatusInsufficientStorage, "UPLOADS_FULL",
-			"the uploads of the daemon reached uploads.maxBytes ("+formatBytes(s.cfg.Uploads.MaxBytes)+"); unused content is removed after uploads.days", nil)
+			"the uploads of the daemon reached uploads.maxBytes ("+api.FormatBytes(s.cfg.Uploads.MaxBytes)+"); unused content is removed after uploads.days", nil)
 	case errors.Is(err, errHashMismatch):
 		writeProblem(w, r, http.StatusUnprocessableEntity, "HASH_MISMATCH", "the content does not match the hash in the path; did the file change?", nil)
 	case err != nil:
@@ -309,7 +311,7 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 			case StatusQueued, StatusRunning, StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded:
 				query.statuses = append(query.statuses, Status(status))
 			default:
-				invalid["status"] = FieldError{v, "must be a comma separated list of queued, running, succeeded, failed, cancelled, superseded"}
+				invalid["status"] = FieldError{Value: v, Error: "must be a comma separated list of queued, running, succeeded, failed, cancelled, superseded"}
 			}
 		}
 	}
@@ -317,7 +319,7 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 		if v := values.Get(name); v != "" {
 			t, err := time.Parse(time.RFC3339Nano, v)
 			if err != nil {
-				invalid[name] = FieldError{v, "must be an RFC 3339 time"}
+				invalid[name] = FieldError{Value: v, Error: "must be an RFC 3339 time"}
 			}
 			*target = t
 		}
@@ -325,7 +327,7 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 	if v := values.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > maxPageSize {
-			invalid["limit"] = FieldError{v, fmt.Sprintf("must be a number from 1 to %d", maxPageSize)}
+			invalid["limit"] = FieldError{Value: v, Error: fmt.Sprintf("must be a number from 1 to %d", maxPageSize)}
 		}
 		query.limit = n
 	}
@@ -411,9 +413,9 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	configuration := r.URL.Query().Get("configuration")
-	if info := b.snapshot(); configuration != "" && info.configuration(configuration) == nil {
+	if info := b.snapshot(); configuration != "" && configurationOf(&info, configuration) == nil {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the query has invalid parameters",
-			map[string]FieldError{"configuration": {configuration, "is not a configuration of the build"}})
+			map[string]FieldError{"configuration": {Value: configuration, Error: "is not a configuration of the build"}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
