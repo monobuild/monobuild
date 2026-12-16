@@ -22,6 +22,9 @@ check() { if [ "$2" -eq 0 ]; then echo "ok   $1"; else echo "FAIL $1"; failed=1;
 mkdir -p "$S/repo" "$S/L" "$S/R"
 (cd "$REPO" && go build -o "$S/monobuild" ./cmd/monobuild) || exit 1
 MB=$S/monobuild
+export HOME=$S/home # after go build, which needs the real module cache: the client keeps its hash cache in HOME
+export XDG_CACHE_HOME=$HOME/.cache # Linux takes this before HOME
+mkdir -p "$HOME"
 SOCK=$SOCKDIR/l.sock
 RSOCK=$SOCKDIR/r.sock
 REMOTE=https://127.0.0.1:$REMOTE_PORT

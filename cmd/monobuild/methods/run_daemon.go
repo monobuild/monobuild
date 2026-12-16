@@ -35,7 +35,11 @@ func runInDaemon(dir string) error {
 
 	workspace := daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir}
 	if strings.Contains(address, "://") { // a remote daemon cannot read this directory
-		files, skipped, err := daemon.Manifest(dir)
+		cacheFile, err := daemon.DefaultHashCache(dir)
+		if err != nil {
+			cacheFile = "" // without a cache directory every file is hashed
+		}
+		files, skipped, err := daemon.Manifest(dir, cacheFile)
 		if err != nil {
 			return err
 		}

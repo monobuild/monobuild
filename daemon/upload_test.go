@@ -39,7 +39,7 @@ func hashOf(content string) string {
 
 func runUpload(t *testing.T, client *Client, dir string) (stdout, stderr string) {
 	t.Helper()
-	files, _, err := Manifest(dir)
+	files, _, err := Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestManifest(t *testing.T) {
 	if err := os.Symlink("a.txt", filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	files, skipped, err := Manifest(dir)
+	files, skipped, err := Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestManifestGit(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
 		t.Fatal(err)
 	}
-	files, _, err := Manifest(dir)
+	files, _, err := Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}

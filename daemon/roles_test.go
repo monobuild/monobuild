@@ -39,7 +39,7 @@ func startRoles(t *testing.T) (*testDaemon, map[string]*Client) {
 // createUpload starts an upload build of dir without waiting for it
 func createUpload(t *testing.T, client *Client, dir string) (Build, error) {
 	t.Helper()
-	files, _, err := Manifest(dir)
+	files, _, err := Manifest(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}

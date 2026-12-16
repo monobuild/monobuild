@@ -28,17 +28,27 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Manifest lists the files of dir for an upload workspace. In a git repository these are the files that git
 // does not ignore; else all files except .git and .jj. Symbolic links and other special files are not uploaded:
-// skipped names them.
-func Manifest(dir string) (files []File, skipped []string, err error) {
+// skipped names them. With cacheFile, hashes of files that did not change since the last call are reused.
+func Manifest(dir, cacheFile string) (files []File, skipped []string, err error) {
 	paths, err := gitFiles(dir)
 	if err != nil {
 		if paths, err = walkFiles(dir); err != nil {
 			return nil, nil, err
 		}
+	}
+	var cache, next map[string]hashEntry
+	if cacheFile != "" {
+		cache, next = loadHashCache(cacheFile), map[string]hashEntry{}
+		defer func() {
+			if err == nil {
+				saveHashCache(cacheFile, next) // only the files of this call: deleted files drop out
+			}
+		}()
 	}
 	for _, path := range paths {
 		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(path)))
@@ -51,9 +61,14 @@ func Manifest(dir string) (files []File, skipped []string, err error) {
 			skipped = append(skipped, path)
 			continue
 		}
-		hash, err := hashFile(filepath.Join(dir, filepath.FromSlash(path)))
-		if err != nil {
+		hash := ""
+		if cached, ok := cache[path]; ok && cached == entryOf(info, cached.SHA256) {
+			hash = cached.SHA256
+		} else if hash, err = hashFile(filepath.Join(dir, filepath.FromSlash(path))); err != nil {
 			return nil, nil, err
+		}
+		if next != nil && time.Since(info.ModTime()) > racyWindow {
+			next[path] = entryOf(info, hash)
 		}
 		files = append(files, File{Path: path, SHA256: hash, Executable: info.Mode().Perm()&0o111 != 0})
 	}
