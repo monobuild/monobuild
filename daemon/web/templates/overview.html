@@ -17,7 +17,8 @@
 <p class="kicker">{{if .Days}}Last {{.Days}} days{{else}}Last 10 minutes, the history is off{{end}}</p>
 <h2 class="title">History</h2>
 {{if .History}}{{template "build-table" .History}}{{else}}<p class="empty">No finished builds.</p>{{end}}
-{{if .HasMore}}<button type="button" class="button" hx-get="/fragments/history?limit={{.NextLimit}}" hx-target="#history" hx-swap="outerHTML">Show more</button>{{end}}
+{{if and .HasMore (eq .NextLimit .HistoryLimit)}}<p class="hint">The newest {{.HistoryLimit}} builds are shown.</p>
+{{else if .HasMore}}<button type="button" class="button" hx-get="/fragments/history?limit={{.NextLimit}}" hx-target="#history" hx-swap="outerHTML">Show more</button>{{end}}
 </section>
 {{end}}
 

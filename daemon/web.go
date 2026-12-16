@@ -14,7 +14,9 @@
 package daemon
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net"
 	"net/http"
@@ -26,9 +28,8 @@ var webFiles embed.FS
 
 // webRoutes returns the handler of the web UI: HTML pages and static files, no JSON API
 func (s *Server) webRoutes() http.Handler {
-	static, _ := fs.Sub(webFiles, "web/static") // the path is fixed by the embed directive
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", staticFiles()))
 	mux.HandleFunc("GET /{$}", s.overviewPage)
 	mux.HandleFunc("GET /fragments/running", s.runningFragment)
 	mux.HandleFunc("GET /fragments/history", s.historyFragment)
@@ -36,6 +37,33 @@ func (s *Server) webRoutes() http.Handler {
 	mux.HandleFunc("GET /builds/{id}/summary", s.summaryFragment)
 	mux.HandleFunc("GET /builds/{id}/output", s.outputFragment)
 	return securityHeaders(mux)
+}
+
+// staticFiles serves the embedded files with an ETag: embedded files have no modification time,
+// so without it the browser cannot revalidate and loads them again on each page
+func staticFiles() http.Handler {
+	static, _ := fs.Sub(webFiles, "web/static") // the path is fixed by the embed directive
+	etags := make(map[string]string)
+	_ = fs.WalkDir(static, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(static, path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		etags[path] = `"` + hex.EncodeToString(sum[:12]) + `"`
+		return nil
+	})
+	files := http.FileServerFS(static)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if etag, ok := etags[r.URL.Path]; ok {
+			w.Header().Set("ETag", etag) // http.ServeContent answers If-None-Match with 304
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
 }
 
 // securityHeaders allows only resources from the daemon itself and no framing

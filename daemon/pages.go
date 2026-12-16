@@ -41,7 +41,7 @@ type overviewView struct {
 	Running        []Build
 	History        []Build
 	HistoryLimit   int  // HistoryLimit is the number of history rows shown
-	NextLimit      int  // NextLimit is the number of rows after "show more"
+	NextLimit      int  // NextLimit is the number of rows after "show more"; equal to HistoryLimit at the maximum
 	HasMore        bool // HasMore is set if there are more history rows
 	Days           int  // Days is the history length; 0 if the history is off
 	Version, Title string

@@ -106,3 +106,41 @@ func TestShorten(t *testing.T) {
 		t.Fatal("short label changed")
 	}
 }
+
+func TestStaticFilesRevalidate(t *testing.T) {
+	_, web := startWeb(t)
+	resp := webGet(t, web+"/static/style.css", "")
+	etag := resp.Header.Get("ETag")
+	if etag == "" || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("headers %v", resp.Header)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, web+"/static/style.css", nil)
+	req.Header.Set("If-None-Match", etag)
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Fatalf("got %d, want 304", again.StatusCode)
+	}
+}
+
+func TestHistoryAtMaximum(t *testing.T) {
+	d, web := startWeb(t)
+	for range 2 {
+		d.events(t, d.create(t, d.workspace(t, "label: a\n")).ID)
+	}
+	_, body := webBody(t, web+"/fragments/history?limit=1")
+	if !strings.Contains(body, "Show more") || !strings.Contains(body, "limit=51") {
+		t.Fatalf("show more missing:\n%s", body)
+	}
+	var buf strings.Builder
+	view := overviewView{History: []Build{{ID: "X"}}, HasMore: true, HistoryLimit: maxPageSize, NextLimit: maxPageSize}
+	if err := pages.ExecuteTemplate(&buf, "history", view); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "Show more") || !strings.Contains(buf.String(), "newest 500 builds") {
+		t.Fatalf("at maximum:\n%s", buf.String())
+	}
+}
