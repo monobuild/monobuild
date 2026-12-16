@@ -46,6 +46,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /v1/blobs/{sha256}", s.putBlob)
 	mux.HandleFunc("GET /v1/builds/{id}/artifacts", s.listArtifacts)
 	mux.HandleFunc("GET /v1/builds/{id}/artifacts/{path...}", s.getArtifact)
+	mux.HandleFunc("GET /v1/watches", s.listWatches)
+	mux.HandleFunc("POST /v1/watches", s.createWatch)
+	mux.HandleFunc("GET /v1/watches/{id}", s.getWatch)
+	mux.HandleFunc("DELETE /v1/watches/{id}", s.deleteWatch)
 	return mux
 }
 
@@ -64,24 +68,8 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, RoleBuild, "create builds") {
 		return
 	}
-	if v := r.Header.Get(ClientVersionHeader); v == "" || !version.Compatible(v, s.version) {
-		writeProblem(w, r, http.StatusBadRequest, "CLIENT_VERSION_INCOMPATIBLE", fmt.Sprintf(
-			"the daemon has version %s and accepts builds only from a client with the same major version; the header %s has %q", s.version, ClientVersionHeader, v), nil)
-		return
-	}
-	var request BuildRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeProblem(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the request is larger than "+formatBytes(maxRequestBytes), nil)
-			return
-		}
-		writeProblem(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
-	}
-	if invalid := validate(request); len(invalid) > 0 {
-		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields", invalid)
+	request, ok := s.decodeBuildRequest(w, r)
+	if !ok {
 		return
 	}
 	client, remote := clientName(r.Context())
@@ -95,14 +83,8 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 				"a remote client cannot build a directory on the daemon machine; it must upload its workspace", nil)
 			return
 		}
-		var path string
-		if path, err = filepath.EvalSymlinks(request.Workspace.Path); err != nil {
-			writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
-				map[string]FieldError{"workspace.path": {request.Workspace.Path, err.Error()}})
-			return
-		}
-		if err := s.allowed(path); err != nil {
-			writeProblem(w, r, http.StatusForbidden, "PATH_NOT_ALLOWED", err.Error(), nil)
+		path, ok := s.localPath(w, r, request.Workspace.Path)
+		if !ok {
 			return
 		}
 		request.Workspace.Path = path
@@ -128,7 +110,7 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "INVALID_BUILD", err.Error(), nil)
 		return
 	}
-	b, err := s.start(request, client, files, mb)
+	b, err := s.start(request, client, files, mb, nil)
 	if errors.Is(err, errShuttingDown) {
 		writeProblem(w, r, http.StatusServiceUnavailable, "SHUTTING_DOWN", err.Error(), nil)
 		return
@@ -136,6 +118,46 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	info := b.snapshot()
 	w.Header().Set("Location", "/v1/builds/"+info.ID)
 	writeJSON(w, http.StatusCreated, "application/json", info)
+}
+
+// decodeBuildRequest checks the client version and reads a valid build request; it writes the problem and returns false otherwise
+func (s *Server) decodeBuildRequest(w http.ResponseWriter, r *http.Request) (BuildRequest, bool) {
+	var request BuildRequest
+	if v := r.Header.Get(ClientVersionHeader); v == "" || !version.Compatible(v, s.version) {
+		writeProblem(w, r, http.StatusBadRequest, "CLIENT_VERSION_INCOMPATIBLE", fmt.Sprintf(
+			"the daemon has version %s and accepts builds only from a client with the same major version; the header %s has %q", s.version, ClientVersionHeader, v), nil)
+		return request, false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeProblem(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the request is larger than "+formatBytes(maxRequestBytes), nil)
+			return request, false
+		}
+		writeProblem(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
+		return request, false
+	}
+	if invalid := validate(request); len(invalid) > 0 {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields", invalid)
+		return request, false
+	}
+	return request, true
+}
+
+// localPath returns the path without symbolic links if it is inside an allowed root; it writes the problem and returns false otherwise
+func (s *Server) localPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
+			map[string]FieldError{"workspace.path": {path, err.Error()}})
+		return "", false
+	}
+	if err := s.allowed(resolved); err != nil {
+		writeProblem(w, r, http.StatusForbidden, "PATH_NOT_ALLOWED", err.Error(), nil)
+		return "", false
+	}
+	return resolved, true
 }
 
 // validate checks the fields that do not need the file system

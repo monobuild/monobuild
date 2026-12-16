@@ -51,6 +51,8 @@ type build struct {
 	artifactBytes int64                // artifactBytes are the reserved bytes of artifacts
 	artifactNames map[string]bool      // artifactNames are the kept artifacts, so that two patterns keep a file one time
 	files         []File               // files are the files of an upload workspace; the build resource omits them
+	dir           string               // dir is the base directory of the build graph; for an upload the directory of the markers only
+	cleanup       func()               // cleanup runs after the build; nil if there is nothing to remove
 	seq           uint64               // seq is the creation order; set by Server.start before the build runs
 }
 
@@ -293,8 +295,11 @@ func (b *build) start() {
 // finish sets the result; a cancelled context means the build was cancelled
 // queueKey identifies the workspace for the queue: an upload belongs to its client and client path
 func (b *build) queueKey() string {
-	if b.info.Workspace.Type == WorkspaceUpload {
+	switch b.info.Workspace.Type {
+	case WorkspaceUpload:
 		return "upload\x00" + b.info.Client + "\x00" + b.info.Workspace.Path
+	case WorkspaceCommit: // a checkout shares no files with the directory, so it does not wait for its builds
+		return "commit\x00" + b.info.Workspace.Path
 	}
 	return b.info.Workspace.Path
 }

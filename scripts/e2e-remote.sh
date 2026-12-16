@@ -48,6 +48,7 @@ cat >"$S/L/daemon.json" <<Y
   "mise": {"disabled": true},
   "history": {"directory": "$S/L/history"},
   "uploads": {"directory": "$S/L/uploads"},
+  "watch": {"interval": "200ms"},
   "web": {"listen": "127.0.0.1:$WEB_PORT"}
 }
 Y
@@ -117,6 +118,40 @@ check "L: no secret configured, DEPLOY_KEY is empty" $?
 LID=$(sockget "$SOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 [ "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$RSOCK" "http://d/v1/builds/$LID")" = 404 ]
 check "histories are separate (L build unknown on R)" $?
+
+mkdir -p "$S/w" && (cd "$S/w" && git init -q && printf '{"label": "w", "commands": ["cat v.txt"]}' >.MONOBUILD &&
+	echo one >v.txt && git add . && git -c user.name=e -c user.email=e@example.com commit -qm one)
+(cd "$S/w" && "$CLI" --quiet --daemon --daemon-address "$SOCK" watch scm) >"$S/w1.out" 2>&1 && grep -q 'builds each new commit' "$S/w1.out"
+check "L watch: the daemon watches" $?
+(cd "$S/w" && echo two >v.txt && git -c user.name=e -c user.email=e@example.com commit -qam two && echo dirty >v.txt)
+WID=""
+for _ in $(seq 50); do
+	WID=$(sockget "$SOCK" /v1/watches | jq -r '.items[0].lastBuild // empty')
+	[ -n "$WID" ] && break
+	sleep 0.2
+done
+for _ in $(seq 50); do
+	[ "$(sockget "$SOCK" "/v1/builds/$WID" | jq -r .status)" = succeeded ] && break
+	sleep 0.2
+done
+[ "$(sockget "$SOCK" "/v1/builds/$WID" | jq -r '.workspace.type + " " + .status')" = "commit succeeded" ] &&
+	sockget "$SOCK" "/v1/builds/$WID/events" | jq -r 'select(.type=="output") | .data' | grep -qx two
+check "L watch: a new commit builds the committed content" $?
+(cd "$S/w" && "$CLI" --daemon-address "$SOCK" watch scm stop) >/dev/null 2>&1 &&
+	[ "$(sockget "$SOCK" /v1/watches | jq '.items | length')" = 0 ]
+check "L watch: stop ends the watch" $?
+
+before=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
+(cd "$S/w" && MONOBUILD_CLI_DAEMON_TOKEN=$BT exec "$CLI" --quiet --daemon "${R[@]}" --watch-interval 200ms watch scm) >"$S/w2.out" 2>&1 &
+WPID=$!
+sleep 1
+(cd "$S/w" && echo three >v.txt && git -c user.name=e -c user.email=e@example.com commit -qam three)
+for _ in $(seq 50); do grep -q 'succeeded\|failed' "$S/w2.out" && break; sleep 0.2; done
+kill -INT "$WPID"; wait "$WPID"
+RW=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
+grep -q 'commit [0-9a-f]* succeeded' "$S/w2.out" && grep -qx three "$S/w2.out" && [ "$RW" != "$before" ] &&
+	[ "$(sockget "$RSOCK" "/v1/builds/$RW" | jq -r '.workspace.type + " " + .workspace.path')" = "upload $S/w" ]
+check "R watch: the client watches and uploads each new commit" $?
 
 MONOBUILD_CLI_DAEMON_TOKEN=$RT "$CLI" --quiet --daemon "${R[@]}" >"$S/r3.out" 2>&1
 [ $? -ne 0 ] && grep -q 'role build' "$S/r3.out"

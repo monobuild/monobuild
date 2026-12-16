@@ -88,6 +88,7 @@ Markers were YAML before. `mb-cli migrate` converts all YAML markers below the c
 |--no-mise|do not install mise tools or add the mise environment|
 |--no-parallelism|disable parallel execution of steps|
 |--quiet|Do not show header (version info and name)|
+|--watch-interval|`watch scm`: time between two looks at HEAD when `mb-cli` watches itself (default 5s); the daemon uses `watch.interval`|
 
 Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon binary `monobuild`, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. There is no config file for the CLI.
 
@@ -116,6 +117,16 @@ Some build configurations can run only on some hosts: Go builds almost everywher
 A host has the labels `os:<GOOS>` and `arch:<GOARCH>` (for example `os:darwin` and `arch:arm64`), plus its own labels: `--labels` (or `MONOBUILD_CLI_LABELS`) for a local build, `labels` in the daemon configuration for the daemon. `monobuild status` shows the labels of the daemon. A label is free text, for example `xcode`, `xcode-16`, `gpu` or `signing`. Tools that mise installs, such as Go or Node, are no requirement: mise installs them on each host.
 
 Before the first command runs, monobuild checks each configuration. A configuration with a missing label cannot run, and neither can the configurations that depend on it. By default the build stops before it starts, with a list of these configurations and their missing labels. With `--skip-unmet` the other configurations run, and monobuild names each skipped one (`monobuild: app-ios skipped: missing labels xcode`); the web UI shows them with the status `unmet`. `--limit` works as before: limited to configurations that can run, there is no error. For a remote daemon the client checks the labels of the daemon before it uploads the workspace. It reads the local markers for that, also markers that `.monobuildignore` leaves out of the upload; leave such a marker out with `--limit`.
+
+### Watch
+
+`mb-cli watch scm` builds each new commit of the git repository in the current directory. A new commit is a change of HEAD: a commit, a pull, a checkout; with jj, the repository must be colocated (`jj git init --colocate`), because jj then moves git HEAD. Each build runs in a clean checkout of the commit (`git clone --shared` into a temporary folder, removed after the build), so uncommitted changes and ignored files are not part of it. The build options (`--limit`, `--marker`, `--no-parallelism`, `--skip-unmet`) apply to each build. Submodules and git LFS files are not checked out.
+
+- **With `--daemon` and the local daemon:** the daemon watches, and the command returns at once. The builds show in the history and the web UI, with the workspace type `commit` and the commit. `mb-cli watch scm stop` in the same directory ends the watch. A daemon keeps watches in memory only: after a restart it watches nothing. A second `watch scm` in the same directory replaces the watch.
+- **Without `--daemon`:** `mb-cli` watches and builds here, one build after the other, until Ctrl+C. A failed build does not end the watch.
+- **With a remote daemon:** `mb-cli` watches and uploads each new commit to the daemon, until Ctrl+C.
+
+While a build runs, newer commits wait; of several waiting commits only the newest is built. The daemon looks at HEAD every `watch.interval` (default 5s), `mb-cli` every `--watch-interval`. The mise configurations of a checkout are trusted automatically, as if you had run `mise trust`, because the checkout is a new folder each time: a commit that you pull from others runs its mise configuration, the same as its build commands.
 
 ### mise
 
@@ -187,6 +198,9 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
       "queue": {
         "runAll": false
       },
+      "watch": {
+        "interval": "5s"
+      },
       "uploads": {
         "directory": "",
         "days": 30,
@@ -248,6 +262,7 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`web.tailscale.authKeyFile`|`""`|auth key for the first start (mode 0600); default: the log shows a login URL|
 |`web.tailscale.auth`|`owner`|owner: only the Tailscale user who owns the node; oidc: web.oidc|
 |`queue.runAll`|`false`|true runs every queued build; default: a newer queued build replaces an older one|
+|`watch.interval`|`5s`|time between two looks at HEAD of a watched repository (`mb-cli watch scm`)|
 |`uploads.directory`|`""`|default: <user cache dir>/monobuild/uploads|
 |`uploads.days`|`30`|remove an uploaded workspace that no build used for this many days|
 |`uploads.maxFileBytes`|`104857600`|largest uploaded file; default 100 MiB|
@@ -304,7 +319,7 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them (see [Planned enhancements](#planned-enhancements)).
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon` (with `labels`, the labels of the daemon host). A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace), `GET /v1/daemon` (with `labels`, the labels of the daemon host), and the watches: `POST /v1/watches` (a build request with a `localPath` workspace; `201`, or `200` when it replaces the watch of the same directory), `GET /v1/watches`, `GET /v1/watches/{id}` (with `commit`, the HEAD seen last, `lastBuild` and `error`, why the last new commit got no build) and `DELETE /v1/watches/{id}`. Only clients on the socket can use watches; a remote client gets `403` with the code `WATCH_NOT_ALLOWED`. A directory that is not a git repository with a commit gets `422` with the code `NOT_A_GIT_REPOSITORY`, an unknown watch `404` with `WATCH_NOT_FOUND`. A build of a watch has the workspace type `commit` with `commit`; it does not wait for the builds of the directory itself, because it shares no files with them. A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 

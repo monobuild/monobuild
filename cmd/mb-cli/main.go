@@ -23,6 +23,7 @@ import (
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/cmd/internal/methods"
+	"github.com/monobuild/monobuild/scm"
 	"go.livingit.de/reuse/flag"
 )
 
@@ -33,6 +34,9 @@ Usage:
   mb-cli init                        create a marker in the current directory
   mb-cli migrate                     convert the YAML markers below the current directory to JSON
   mb-cli artifact get <build-id>     download the artifacts of a daemon build (-output, -force)
+  mb-cli watch scm                   build each new git commit in a clean checkout: with -daemon and the local
+                                     daemon the daemon watches, else this command watches until Ctrl+C
+  mb-cli watch scm stop              end the watch of the local daemon for the current directory
   mb-cli help                        show this help
 
 Each flag can also come from an environment variable: the name in upper case with _ for -,
@@ -68,6 +72,7 @@ func run() error {
 	flag.StringVar(&o.DaemonCA, "daemon-ca", "", "PEM file of the certificate authority of a remote daemon (default: the system roots)")
 	output := flag.String("output", ".", "artifact get: directory for the artifacts")
 	force := flag.Bool("force", false, "artifact get: overwrite existing files")
+	interval := flag.Duration("watch-interval", scm.DefaultInterval, "watch scm: time between two looks at HEAD when this command watches; the daemon uses watch.interval")
 	stdflag.Usage = func() { // reuse/flag calls the usage of the standard flag package
 		fmt.Fprint(os.Stderr, usage)
 		flag.PrintDefaults()
@@ -89,6 +94,12 @@ func run() error {
 		"init":    c.Without(1, func() error { return methods.CreateMarkerFile(o.Marker) }),
 		"migrate": c.Without(1, func() error { return methods.Migrate(o.Marker) }),
 		"help":    c.Without(1, func() error { flag.Usage(); return nil }),
+		"watch": map[string]any{
+			"scm": map[string]any{
+				"":     c.Without(2, func() error { return methods.WatchSCM(o, *interval) }),
+				"stop": c.Without(3, func() error { return methods.WatchSCMStop(o) }),
+			},
+		},
 		"artifact": map[string]any{
 			"get": func(context.Context) error {
 				args, err := c.Operands(2, "build-id")

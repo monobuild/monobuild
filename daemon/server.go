@@ -68,6 +68,7 @@ type Server struct {
 	builds       map[string]*build
 	seq          uint64 // seq counts the created builds; it orders builds in the queue
 	workspaces   map[string]*workspace
+	watches      map[string]*watch // watches are the running watches by id; in memory only
 	shuttingDown bool
 }
 
@@ -107,6 +108,7 @@ func New(cfg Config, version string) *Server {
 		slots:      make(chan struct{}, cfg.MaxBuilds),
 		builds:     make(map[string]*build),
 		workspaces: make(map[string]*workspace),
+		watches:    make(map[string]*watch),
 	}
 }
 
@@ -322,9 +324,15 @@ func listen(path string) (net.Listener, error) {
 	return ln, nil
 }
 
-// start registers the build and runs it in the background
-// start runs a build; files are the files of an upload workspace, which the build resource omits
-func (s *Server) start(request BuildRequest, client string, files []File, mb *monobuild.MonoBuild) (*build, error) {
+// checkout is the clean copy of a commit that a WorkspaceCommit build runs in
+type checkout struct {
+	dir    string // dir is the folder in the copy that matches the watched directory
+	remove func() // remove deletes the copy
+}
+
+// start registers the build and runs it in the background; files are the files of an upload workspace, which the
+// build resource omits; co is the copy of a WorkspaceCommit build, which the build removes when it ends, else nil
+func (s *Server) start(request BuildRequest, client string, files []File, mb *monobuild.MonoBuild, co *checkout) (*build, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shuttingDown {
@@ -332,6 +340,10 @@ func (s *Server) start(request BuildRequest, client string, files []File, mb *mo
 	}
 	b := newBuild(s.ctx, request, client, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
 	b.files = files
+	b.dir = request.Workspace.Path
+	if co != nil {
+		b.dir, b.cleanup = co.dir, co.remove
+	}
 	s.seq++
 	b.seq = s.seq
 	s.builds[b.info.ID] = b
@@ -345,6 +357,9 @@ var errShuttingDown = errors.New("the daemon is shutting down")
 // run waits for the workspace and a slot, runs the build and removes it after the retention time
 func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	defer s.running.Done()
+	if b.cleanup != nil {
+		defer b.cleanup()
+	}
 	defer func() { time.AfterFunc(retention, func() { s.forget(b.info.ID) }) }()
 	defer b.closeLog()
 	defer b.cancel()
@@ -394,7 +409,7 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 			}
 		}
 	}
-	workspace := b.info.Workspace.Path // the same base directory that newMonoBuild got
+	workspace := b.dir // the base directory that newMonoBuild got
 	if b.info.Workspace.Type == WorkspaceUpload {
 		workspace = s.uploads.workspaceDir(b.queueKey())
 	}
@@ -529,9 +544,13 @@ func (s *Server) prepare(b *build, secrets []string) func(context.Context, *mono
 	for k, v := range s.cfg.Environment {
 		extra = append(extra, k+"="+v)
 	}
-	if b.info.Workspace.Type == WorkspaceUpload {
-		// an upload is trusted implicitly: the token holder can run any command anyway (see the README)
-		dir := s.uploads.workspaceDir(b.queueKey())
+	if t := b.info.Workspace.Type; t == WorkspaceUpload || t == WorkspaceCommit {
+		// an upload is trusted implicitly: the token holder can run any command anyway (see the README);
+		// a commit checkout is a new folder each time, a copy of a directory that the user builds anyway
+		dir := b.dir
+		if t == WorkspaceUpload {
+			dir = s.uploads.workspaceDir(b.queueKey())
+		}
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = resolved
 		}

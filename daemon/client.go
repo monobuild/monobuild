@@ -106,6 +106,30 @@ func (c *Client) Cancel(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/builds/"+id, nil, http.StatusAccepted, nil)
 }
 
+// CreateWatch starts a watch for the localPath workspace of request; it replaces a watch of the same directory
+func (c *Client) CreateWatch(ctx context.Context, request BuildRequest) (Watch, error) {
+	var watch Watch
+	resp, err := c.send(ctx, http.MethodPost, "/v1/watches", request, http.StatusCreated, http.StatusOK)
+	if err != nil {
+		return watch, err
+	}
+	defer resp.Body.Close()
+	err = json.NewDecoder(resp.Body).Decode(&watch)
+	return watch, err
+}
+
+// Watches returns the watches of the daemon
+func (c *Client) Watches(ctx context.Context) ([]Watch, error) {
+	var list WatchList
+	err := c.do(ctx, http.MethodGet, "/v1/watches", nil, http.StatusOK, &list)
+	return list.Items, err
+}
+
+// DeleteWatch ends a watch
+func (c *Client) DeleteWatch(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/watches/"+id, nil, http.StatusNoContent, nil)
+}
+
 // Events calls handle for each event of the build until the stream ends or handle returns an error
 func (c *Client) Events(ctx context.Context, id string, handle func(Event) error) error {
 	resp, err := c.send(ctx, http.MethodGet, "/v1/builds/"+id+"/events", nil, http.StatusOK)

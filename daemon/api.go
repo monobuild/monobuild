@@ -22,13 +22,15 @@ import (
 const (
 	WorkspaceLocalPath = "localPath" // a directory on the machine of the daemon
 	WorkspaceUpload    = "upload"    // files that the client uploads; the daemon keeps them per client and path
+	WorkspaceCommit    = "commit"    // a clean checkout of a git commit of a directory on the daemon machine; only a watch makes it
 )
 
 // Workspace tells the daemon where the sources of a build are
 type Workspace struct {
-	Type string `json:"type"` // Type is WorkspaceLocalPath or WorkspaceUpload
-	// Path is the absolute base directory for WorkspaceLocalPath, the directory on the client for WorkspaceUpload
-	Path string `json:"path"`
+	Type string `json:"type"` // Type is WorkspaceLocalPath, WorkspaceUpload or WorkspaceCommit
+	// Path is the absolute base directory for WorkspaceLocalPath and WorkspaceCommit, the directory on the client for WorkspaceUpload
+	Path   string `json:"path"`
+	Commit string `json:"commit,omitempty"` // Commit is the git commit of a WorkspaceCommit build
 	// Files are all files of an upload workspace; the build resource omits them
 	Files []File `json:"files,omitempty"`
 }
@@ -66,6 +68,22 @@ type BuildRequest struct {
 
 // ClientVersionHeader carries the version of the client; the daemon accepts a build only from a client with the same major version
 const ClientVersionHeader = "Monobuild-Client-Version"
+
+// Watch is the watch resource: the daemon builds each new HEAD commit of the git repository at Workspace.Path
+// in a clean checkout. A watch lives in memory only; a restart of the daemon ends it.
+type Watch struct {
+	ID string `json:"id"`
+	BuildRequest
+	Commit    string    `json:"commit"` // Commit is the HEAD that the watch saw last
+	CreatedAt time.Time `json:"createdAt"`
+	LastBuild string    `json:"lastBuild,omitempty"` // LastBuild is the id of the build of the last new commit
+	Error     string    `json:"error,omitempty"`     // Error is why the last new commit got no build
+}
+
+// WatchList is the collection of watches
+type WatchList struct {
+	Items []Watch `json:"items"`
+}
 
 // Status is the state of a build
 type Status string

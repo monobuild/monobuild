@@ -1,6 +1,7 @@
 package methods
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,11 @@ func Run(o Options) error {
 	if o.Daemon {
 		return runInDaemon(dir, o)
 	}
+	return buildLocal(context.Background(), dir, o)
+}
 
+// buildLocal runs the build of dir in this process
+func buildLocal(ctx context.Context, dir string, o Options) error {
 	cfg := monobuild.NewMonoBuild(dir)
 	cfg.DisableParallelism = o.NoParallelism
 	cfg.MarkerName = o.Marker
@@ -51,7 +56,7 @@ func Run(o Options) error {
 		return unmetHint(err)
 	}
 	printUnmet(cfg)
-	return cfg.Run()
+	return cfg.RunContext(ctx)
 }
 
 // unmetHint adds the flag that skips unmet configurations to their error

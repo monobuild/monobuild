@@ -31,6 +31,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/monobuild/monobuild/scm"
 )
 
 // Config is the configuration of the daemon
@@ -47,6 +49,7 @@ type Config struct {
 	History        HistoryConfig     `json:"history"`
 	Web            WebConfig         `json:"web"`
 	Queue          QueueConfig       `json:"queue"`
+	Watch          WatchConfig       `json:"watch"`
 	Remote         RemoteConfig      `json:"remote"`
 	Uploads        UploadsConfig     `json:"uploads"`
 	Secrets        []SecretsConfig   `json:"secrets"`
@@ -92,6 +95,11 @@ type TokenConfig struct {
 	Name   string `json:"name"`   // Name identifies the client in logs and builds
 	Role   string `json:"role"`   // Role is read, build or admin; default build
 	SHA256 string `json:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild token prints it
+}
+
+// WatchConfig configures the watches of git repositories
+type WatchConfig struct {
+	Interval time.Duration `json:"interval"` // Interval is the time between two looks at HEAD; default 5s
 }
 
 // QueueConfig configures the queue of builds that wait for their workspace or a slot
@@ -220,9 +228,10 @@ func LoadConfig(path string) (Config, error) {
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
 	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 ||
-		cfg.Uploads.MaxFileBytes < 0 || cfg.Uploads.MaxBytes < 0 || cfg.Artifacts.MaxBytes < 0 {
-		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, the uploads limits and artifacts.maxBytes must not be negative")
+		cfg.Uploads.MaxFileBytes < 0 || cfg.Uploads.MaxBytes < 0 || cfg.Artifacts.MaxBytes < 0 || cfg.Watch.Interval < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, the uploads limits, artifacts.maxBytes and watch.interval must not be negative")
 	}
+	cfg.Watch.Interval = cmp.Or(cfg.Watch.Interval, scm.DefaultInterval)
 	cfg.Artifacts.MaxBytes = cmp.Or(cfg.Artifacts.MaxBytes, 100<<20)
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
 	cfg.Uploads.Days = cmp.Or(cfg.Uploads.Days, 30)
