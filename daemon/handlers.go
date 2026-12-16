@@ -16,13 +16,20 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 )
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/daemon", s.getDaemon)
+	mux.HandleFunc("GET /v1/builds", s.listBuilds)
 	mux.HandleFunc("POST /v1/builds", s.createBuild)
 	mux.HandleFunc("GET /v1/builds/{id}", s.getBuild)
 	mux.HandleFunc("DELETE /v1/builds/{id}", s.cancelBuild)
@@ -84,6 +91,84 @@ func validate(request BuildRequest) map[string]FieldError {
 	return invalid
 }
 
+const (
+	defaultPageSize = 50
+	maxPageSize     = 500
+)
+
+// listBuilds returns builds newest first; query: status (comma separated), since, before (RFC 3339), limit
+func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
+	query, invalid := parseListQuery(r.URL.Query())
+	if len(invalid) > 0 {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the query has invalid parameters", invalid)
+		return
+	}
+	writeJSON(w, http.StatusOK, "application/json", s.page(query))
+}
+
+// listQuery is the parsed query of the build collection
+type listQuery struct {
+	statuses      []Status
+	since, before time.Time
+	limit         int
+}
+
+func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
+	query := listQuery{limit: defaultPageSize}
+	invalid := make(map[string]FieldError)
+	if v := values.Get("status"); v != "" {
+		for status := range strings.SplitSeq(v, ",") {
+			switch Status(status) {
+			case StatusQueued, StatusRunning, StatusSucceeded, StatusFailed, StatusCancelled:
+				query.statuses = append(query.statuses, Status(status))
+			default:
+				invalid["status"] = FieldError{v, "must be a comma separated list of queued, running, succeeded, failed, cancelled"}
+			}
+		}
+	}
+	for name, target := range map[string]*time.Time{"since": &query.since, "before": &query.before} {
+		if v := values.Get(name); v != "" {
+			t, err := time.Parse(time.RFC3339Nano, v)
+			if err != nil {
+				invalid[name] = FieldError{v, "must be an RFC 3339 time"}
+			}
+			*target = t
+		}
+	}
+	if v := values.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxPageSize {
+			invalid["limit"] = FieldError{v, fmt.Sprintf("must be a number from 1 to %d", maxPageSize)}
+		}
+		query.limit = n
+	}
+	return query, invalid
+}
+
+// page returns the builds that match the query, newest first
+func (s *Server) page(query listQuery) BuildList {
+	s.mu.Lock()
+	builds := make([]Build, 0, len(s.builds))
+	for _, b := range s.builds {
+		builds = append(builds, b.snapshot())
+	}
+	s.mu.Unlock()
+
+	builds = slices.DeleteFunc(builds, func(b Build) bool {
+		return (len(query.statuses) > 0 && !slices.Contains(query.statuses, b.Status)) ||
+			(!query.since.IsZero() && b.CreatedAt.Before(query.since)) ||
+			(!query.before.IsZero() && !b.CreatedAt.Before(query.before))
+	})
+	slices.SortFunc(builds, func(a, b Build) int { return b.CreatedAt.Compare(a.CreatedAt) })
+
+	list := BuildList{Items: builds}
+	if len(builds) > query.limit {
+		list.Items = builds[:query.limit]
+		list.NextBefore = list.Items[query.limit-1].CreatedAt.Format(time.RFC3339Nano)
+	}
+	return list
+}
+
 // lookup returns the build of the path id or writes a 404 problem
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *build {
 	s.mu.Lock()
@@ -115,10 +200,17 @@ func (s *Server) cancelBuild(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, "application/json", b.snapshot())
 }
 
-// streamEvents writes all events of the build as NDJSON until the build is finished
+// streamEvents writes the events of the build as NDJSON until the build is finished.
+// The query parameter configuration limits the stream to the events of one configuration.
 func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	b := s.lookup(w, r)
 	if b == nil {
+		return
+	}
+	configuration := r.URL.Query().Get("configuration")
+	if info := b.snapshot(); configuration != "" && info.configuration(configuration) == nil {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the query has invalid parameters",
+			map[string]FieldError{"configuration": {configuration, "is not a configuration of the build"}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -127,6 +219,9 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	for i := 0; ; {
 		events, finished, changed := b.since(i)
 		for _, event := range events {
+			if configuration != "" && event.Configuration != configuration {
+				continue
+			}
 			if err := encoder.Encode(event); err != nil {
 				return
 			}

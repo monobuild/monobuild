@@ -56,6 +56,44 @@ type Build struct {
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	Error      string     `json:"error,omitempty"` // Error is the reason of a failed build
+	Stages     []Stage    `json:"stages"`          // Stages is the graph of the build in execution order
+}
+
+// Stage is a step of the build graph; its configurations depend only on earlier stages
+type Stage struct {
+	Label          string          `json:"label"`
+	Configurations []Configuration `json:"configurations"`
+}
+
+// ConfigurationStatus is the state of a build configuration
+type ConfigurationStatus string
+
+// The states of a build configuration
+const (
+	ConfigurationPending   ConfigurationStatus = "pending"
+	ConfigurationRunning   ConfigurationStatus = "running"
+	ConfigurationSucceeded ConfigurationStatus = "succeeded"
+	ConfigurationFailed    ConfigurationStatus = "failed"
+	ConfigurationSkipped   ConfigurationStatus = "skipped" // excluded by the limit
+	ConfigurationNotRun    ConfigurationStatus = "notRun"  // the build ended before the configuration started
+)
+
+// Configuration is a node of the build graph
+type Configuration struct {
+	Label           string              `json:"label"`
+	Dependencies    []string            `json:"dependencies,omitempty"`
+	Parallel        bool                `json:"parallel,omitempty"`
+	Status          ConfigurationStatus `json:"status"`
+	StartedAt       *time.Time          `json:"startedAt,omitempty"`
+	FinishedAt      *time.Time          `json:"finishedAt,omitempty"`
+	Error           string              `json:"error,omitempty"`
+	OutputTruncated bool                `json:"outputTruncated,omitempty"` // OutputTruncated is set when the output reached the limit
+}
+
+// BuildList is a page of the build collection, newest first
+type BuildList struct {
+	Items      []Build `json:"items"`
+	NextBefore string  `json:"nextBefore,omitempty"` // NextBefore is the before value for the next page; omitted on the last page
 }
 
 // The types of build events
@@ -66,7 +104,8 @@ const (
 	EventConfigurationStarted  = "configurationStarted"
 	EventConfigurationFinished = "configurationFinished"
 	EventConfigurationSkipped  = "configurationSkipped"
-	EventOutput                = "output" // Stream is stdout or stderr, Data the text
+	EventOutput                = "output"          // Stream is stdout or stderr, Data the text, Configuration the source
+	EventOutputTruncated       = "outputTruncated" // the configuration reached the output limit; later output is dropped
 	EventFinished              = "finished"
 )
 

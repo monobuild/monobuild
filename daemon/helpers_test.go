@@ -30,11 +30,12 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	cfg := Config{
-		Socket:       filepath.Join(dir, "d.sock"),
-		MaxBuilds:    2,
-		AllowedRoots: []string{t.TempDir()},
-		Environment:  map[string]string{"MB_CFG": "cfgval"},
-		Mise:         MiseConfig{Disabled: true},
+		Socket:         filepath.Join(dir, "d.sock"),
+		MaxBuilds:      2,
+		MaxOutputBytes: 2 << 20,
+		AllowedRoots:   []string{t.TempDir()},
+		Environment:    map[string]string{"MB_CFG": "cfgval"},
+		Mise:           MiseConfig{Disabled: true},
 	}
 	if change != nil {
 		change(&cfg)

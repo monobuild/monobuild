@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,30 +26,68 @@ import (
 
 // build is the state of one build; the event list is the full history for late subscribers
 type build struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx       context.Context
+	cancel    context.CancelFunc
+	maxOutput int64 // maxOutput is the output limit per configuration in bytes
 
-	mu      sync.Mutex
-	info    Build
-	events  []Event
-	changed chan struct{} // changed is closed and replaced when an event is added
+	mu          sync.Mutex
+	info        Build
+	events      []Event
+	changed     chan struct{}    // changed is closed and replaced when an event is added
+	outputBytes map[string]int64 // outputBytes counts the output per configuration; above maxOutput means truncated
 }
 
-func newBuild(ctx context.Context, request BuildRequest) *build {
+func newBuild(ctx context.Context, request BuildRequest, stages []Stage, maxOutput int64) *build {
 	ctx, cancel := context.WithCancel(ctx)
 	return &build{
-		ctx:     ctx,
-		cancel:  cancel,
-		info:    Build{ID: rand.Text(), BuildRequest: request, Status: StatusQueued, CreatedAt: time.Now().UTC()},
-		changed: make(chan struct{}),
+		ctx:         ctx,
+		cancel:      cancel,
+		maxOutput:   maxOutput,
+		info:        Build{ID: rand.Text(), BuildRequest: request, Status: StatusQueued, CreatedAt: time.Now().UTC(), Stages: stages},
+		changed:     make(chan struct{}),
+		outputBytes: make(map[string]int64),
 	}
 }
 
-// snapshot returns a copy of the build resource
+// stagesOf converts the stages of the library to the build graph
+func stagesOf(stages []*monobuild.Stage) []Stage {
+	result := make([]Stage, 0, len(stages))
+	for _, s := range stages {
+		stage := Stage{Label: s.Label, Configurations: make([]Configuration, 0, len(s.Configurations))}
+		for _, c := range s.Configurations {
+			status := ConfigurationPending
+			if c.Skipped() {
+				status = ConfigurationSkipped
+			}
+			stage.Configurations = append(stage.Configurations, Configuration{Label: c.Label, Dependencies: c.Dependencies, Parallel: c.Parallel, Status: status})
+		}
+		result = append(result, stage)
+	}
+	return result
+}
+
+// configuration returns the node with the label, or nil
+func (info *Build) configuration(label string) *Configuration {
+	for i := range info.Stages {
+		for j := range info.Stages[i].Configurations {
+			if info.Stages[i].Configurations[j].Label == label {
+				return &info.Stages[i].Configurations[j]
+			}
+		}
+	}
+	return nil
+}
+
+// snapshot returns a copy of the build resource; the graph is copied because updates change it
 func (b *build) snapshot() Build {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.info
+	info := b.info
+	info.Stages = slices.Clone(info.Stages)
+	for i := range info.Stages {
+		info.Stages[i].Configurations = slices.Clone(info.Stages[i].Configurations)
+	}
+	return info
 }
 
 // done reports whether the build is finished
@@ -67,10 +106,39 @@ func (b *build) add(event Event, update func(*Build)) {
 	if update != nil {
 		update(&b.info)
 	}
+	b.appendLocked(event)
+}
+
+// appendLocked appends an event and wakes the subscribers; b.mu must be held
+func (b *build) appendLocked(event Event) {
 	event.Time = time.Now().UTC()
 	b.events = append(b.events, event)
 	close(b.changed)
 	b.changed = make(chan struct{})
+}
+
+// output adds command output of a configuration up to the output limit
+func (b *build) output(configuration, stream string, p []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	used := b.outputBytes[configuration]
+	if used > b.maxOutput {
+		return
+	}
+	remaining := b.maxOutput - used
+	if int64(len(p)) <= remaining {
+		b.outputBytes[configuration] = used + int64(len(p))
+		b.appendLocked(Event{Type: EventOutput, Configuration: configuration, Stream: stream, Data: string(p)})
+		return
+	}
+	if remaining > 0 {
+		b.appendLocked(Event{Type: EventOutput, Configuration: configuration, Stream: stream, Data: string(p[:remaining])})
+	}
+	b.outputBytes[configuration] = b.maxOutput + 1
+	b.appendLocked(Event{Type: EventOutputTruncated, Configuration: configuration})
+	if c := b.info.configuration(configuration); c != nil {
+		c.OutputTruncated = true
+	}
 }
 
 // since returns the events from index i, whether the build is finished, and a channel that is closed on the next event
@@ -100,6 +168,13 @@ func (b *build) finish(err error) {
 	b.add(Event{Type: EventFinished, Status: status, Error: message}, func(info *Build) {
 		now := time.Now().UTC()
 		info.Status, info.FinishedAt, info.Error = status, &now, message
+		for i := range info.Stages {
+			for j := range info.Stages[i].Configurations {
+				if c := &info.Stages[i].Configurations[j]; c.Status == ConfigurationPending {
+					c.Status = ConfigurationNotRun
+				}
+			}
+		}
 	})
 }
 
@@ -115,16 +190,34 @@ func (b *build) onEvent(e monobuild.Event) {
 	if e.Err != nil {
 		event.Error = e.Err.Error()
 	}
-	b.add(event, nil)
+	b.add(event, func(info *Build) {
+		c := info.configuration(e.Configuration)
+		if c == nil {
+			return
+		}
+		now := time.Now().UTC()
+		switch e.Type {
+		case monobuild.EventConfigurationStarted:
+			c.Status, c.StartedAt = ConfigurationRunning, &now
+		case monobuild.EventConfigurationFinished:
+			c.Status, c.FinishedAt, c.Error = ConfigurationSucceeded, &now, event.Error
+			if e.Err != nil {
+				c.Status = ConfigurationFailed
+			}
+		case monobuild.EventConfigurationSkipped:
+			c.Status = ConfigurationSkipped
+		}
+	})
 }
 
-// streamWriter turns command output into output events
+// streamWriter turns the command output of a configuration into output events
 type streamWriter struct {
-	b      *build
-	stream string
+	b             *build
+	configuration string
+	stream        string
 }
 
 func (w streamWriter) Write(p []byte) (int, error) {
-	w.b.add(Event{Type: EventOutput, Stream: w.stream, Data: string(p)}, nil)
+	w.b.output(w.configuration, w.stream, p)
 	return len(p), nil
 }

@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -152,7 +153,7 @@ func (s *Server) start(request BuildRequest, mb *monobuild.MonoBuild) (*build, e
 	if s.shuttingDown {
 		return nil, errShuttingDown
 	}
-	b := newBuild(s.ctx, request)
+	b := newBuild(s.ctx, request, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes)
 	s.builds[b.info.ID] = b
 	s.running.Add(1)
 	go s.run(b, mb)
@@ -190,7 +191,9 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 
 	b.start()
 	mb.Stdin = stdin
-	mb.Stdout, mb.Stderr = streamWriter{b, "stdout"}, streamWriter{b, "stderr"}
+	mb.Output = func(c *monobuild.BuildConfiguration) (io.Writer, io.Writer) {
+		return streamWriter{b, c.Label, "stdout"}, streamWriter{b, c.Label, "stderr"}
+	}
 	mb.OnEvent = b.onEvent
 	mb.Prepare = s.prepare(b)
 	b.finish(mb.RunContext(ctx))
@@ -259,7 +262,7 @@ func (s *Server) prepare(b *build) func(context.Context, *monobuild.BuildConfigu
 	var tools *mise.Tools
 	if s.useMise {
 		tools, _ = mise.New(s.cfg.Mise.Path) // Serve checked that mise exists
-		tools.Stderr = streamWriter{b, "stderr"}
+		tools.Output = func(c *monobuild.BuildConfiguration) io.Writer { return streamWriter{b, c.Label, "stderr"} }
 	}
 	return func(ctx context.Context, configuration *monobuild.BuildConfiguration, env []string) ([]string, error) {
 		env = append(slices.Clip(env), extra...)

@@ -31,7 +31,7 @@ import (
 
 // Tools runs mise for the build configurations of one build
 type Tools struct {
-	Stderr io.Writer // Stderr receives the output of mise install; nil discards it
+	Output func(configuration *monobuild.BuildConfiguration) io.Writer // Output returns the writer for the output of mise install; nil discards it
 
 	binary string
 	mu     sync.Mutex                   // mu allows one mise process at a time: parallel installs of the same tool conflict
@@ -60,7 +60,11 @@ func (t *Tools) Prepare(ctx context.Context, configuration *monobuild.BuildConfi
 		if _, err := t.run(ctx, dir, env, nil, "env", "--json"); err != nil {
 			return nil, err
 		}
-		if _, err := t.run(ctx, dir, env, t.Stderr, "install"); err != nil {
+		var output io.Writer
+		if t.Output != nil {
+			output = t.Output(configuration)
+		}
+		if _, err := t.run(ctx, dir, env, output, "install"); err != nil {
 			return nil, err
 		}
 		out, err := t.run(ctx, dir, env, nil, "env", "--json")

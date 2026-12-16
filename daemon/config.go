@@ -31,13 +31,14 @@ import (
 
 // Config is the configuration of the daemon
 type Config struct {
-	Socket       string            `yaml:"socket"`       // Socket is the path of the Unix socket; default DefaultSocket
-	MaxBuilds    int               `yaml:"maxBuilds"`    // MaxBuilds is the number of builds that run at the same time; default 1
-	AllowedRoots []string          `yaml:"allowedRoots"` // AllowedRoots are the directories that can contain workspaces; default the home directory
-	Environment  map[string]string `yaml:"environment"`  // Environment is added to the environment of each build
-	Timeout      time.Duration     `yaml:"timeout"`      // Timeout stops a build after this time; 0 means no limit
-	LogLevel     string            `yaml:"logLevel"`     // LogLevel is the log level of the daemon
-	Mise         MiseConfig        `yaml:"mise"`
+	Socket         string            `yaml:"socket"`         // Socket is the path of the Unix socket; default DefaultSocket
+	MaxBuilds      int               `yaml:"maxBuilds"`      // MaxBuilds is the number of builds that run at the same time; default 1
+	AllowedRoots   []string          `yaml:"allowedRoots"`   // AllowedRoots are the directories that can contain workspaces; default the home directory
+	Environment    map[string]string `yaml:"environment"`    // Environment is added to the environment of each build
+	Timeout        time.Duration     `yaml:"timeout"`        // Timeout stops a build after this time; 0 means no limit
+	LogLevel       string            `yaml:"logLevel"`       // LogLevel is the log level of the daemon
+	MaxOutputBytes int64             `yaml:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
+	Mise           MiseConfig        `yaml:"mise"`
 }
 
 // MiseConfig configures the mise integration
@@ -100,10 +101,11 @@ func LoadConfig(path string) (Config, error) {
 
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
-	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 {
-		return errors.New("maxBuilds and timeout must not be negative")
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 {
+		return errors.New("maxBuilds, timeout and maxOutputBytes must not be negative")
 	}
 	cfg.MaxBuilds = cmp.Or(cfg.MaxBuilds, 1)
+	cfg.MaxOutputBytes = cmp.Or(cfg.MaxOutputBytes, 2<<20)
 
 	home, err := os.UserHomeDir()
 	if err != nil {
