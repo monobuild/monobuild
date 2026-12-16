@@ -229,7 +229,7 @@ func TestManifest(t *testing.T) {
 			t.Errorf("file %+v", f)
 		}
 	}
-	if !slices.Equal(paths, []string{"a.txt", "sub/b", "tool.sh"}) || !slices.Equal(skipped, []string{"link"}) {
+	if !slices.Equal(paths, []string{"a.txt", "link", "sub/b", "tool.sh"}) || len(skipped) != 0 { // link stays inside: sent
 		t.Fatalf("paths %v, skipped %v", paths, skipped)
 	}
 }

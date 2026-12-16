@@ -150,9 +150,18 @@ func validate(request BuildRequest) map[string]FieldError {
 				invalid[field+".path"] = FieldError{f.Path, "must be a unique relative path with slashes, without . or .. elements"}
 			}
 			seen[f.Path] = true
-			if !validHash(f.SHA256) {
+			switch {
+			case f.Link != "" && (f.SHA256 != "" || f.Executable):
+				invalid[field] = FieldError{f.Path, "a link has no sha256 and is not executable"}
+			case f.Link != "" && path.Base(f.Path) == cmp.Or(request.MarkerName, monobuild.DefaultMarkerName):
+				invalid[field+".link"] = FieldError{f.Link, "a marker file must be a regular file"}
+			case f.Link == "" && !validHash(f.SHA256):
 				invalid[field+".sha256"] = FieldError{f.SHA256, "must be 64 lowercase hex digits"}
 			}
+		}
+		if _, refused := CheckLinks(request.Workspace.Files); len(refused) > 0 {
+			invalid["workspace.files"] = FieldError{refused[0].Path, fmt.Sprintf("%d entries are links that can resolve outside the workspace, "+
+				"or are below a link; a link target must be relative, with .. elements only at its start", len(refused))}
 		}
 	default:
 		invalid["workspace.type"] = FieldError{request.Workspace.Type, "must be " + WorkspaceLocalPath + " or " + WorkspaceUpload}

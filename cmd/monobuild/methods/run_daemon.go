@@ -44,7 +44,7 @@ func runInDaemon(dir string) error {
 			return err
 		}
 		for _, path := range skipped {
-			fmt.Fprintf(os.Stderr, "monobuild: not uploaded, not a regular file: %s\n", path)
+			fmt.Fprintf(os.Stderr, "monobuild: not uploaded: %s\n", path)
 		}
 		workspace = daemon.Workspace{Type: daemon.WorkspaceUpload, Path: dir, Files: files}
 	}

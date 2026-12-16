@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,8 +33,8 @@ import (
 )
 
 // Manifest lists the files of dir for an upload workspace. In a git repository these are the files that git
-// does not ignore; else all files except .git and .jj. Symbolic links and other special files are not uploaded:
-// skipped names them. Files that a .monobuildignore file (gitignore syntax, in any folder) matches are left out.
+// does not ignore; else all files except .git and .jj. Symbolic links are sent when CheckLinks allows them; other
+// links and special files are not uploaded: skipped names them, with the reason. Files that a .monobuildignore file (gitignore syntax, in any folder) matches are left out.
 // With cacheFile, hashes of files that did not change since the last call are reused.
 func Manifest(dir, cacheFile string) (files []File, skipped []string, err error) {
 	paths, err := gitFiles(dir)
@@ -61,8 +62,15 @@ func Manifest(dir, cacheFile string) (files []File, skipped []string, err error)
 			continue
 		case err != nil:
 			return nil, nil, err
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(filepath.Join(dir, filepath.FromSlash(path)))
+			if err != nil {
+				return nil, nil, err
+			}
+			files = append(files, File{Path: path, Link: filepath.ToSlash(target)})
+			continue
 		case !info.Mode().IsRegular():
-			skipped = append(skipped, path)
+			skipped = append(skipped, path+" (not a regular file)")
 			continue
 		}
 		hash := ""
@@ -76,7 +84,61 @@ func Manifest(dir, cacheFile string) (files []File, skipped []string, err error)
 		}
 		files = append(files, File{Path: path, SHA256: hash, Executable: info.Mode().Perm()&0o111 != 0})
 	}
+	files, refused := CheckLinks(files)
+	for _, f := range refused {
+		skipped = append(skipped, f.Path+" (a link to "+f.Link+", which is not inside the workspace)")
+	}
 	return files, skipped, nil
+}
+
+// CheckLinks returns the files without the links that could resolve outside the workspace, and those links.
+// Each link target must be relative and have .. elements only at its start, not more than the folder of the link
+// is deep, and no file or link may be below a link. Then every link stays inside, also through other links;
+// a check of the joined path is not enough: with b -> . the target b/../x of a link is the parent folder.
+func CheckLinks(files []File) (kept, refused []File) {
+	links := make(map[string]bool)
+	for _, f := range files {
+		if f.Link != "" {
+			links[f.Path] = true
+		}
+	}
+	for _, f := range files {
+		if (f.Link != "" && !linkInside(f.Path, f.Link)) || belowLink(f.Path, links) {
+			refused = append(refused, f)
+		} else {
+			kept = append(kept, f)
+		}
+	}
+	return kept, refused
+}
+
+func linkInside(p, target string) bool {
+	if target == "" || strings.HasPrefix(target, "/") || strings.Contains(target, "\\") || filepath.IsAbs(target) {
+		return false
+	}
+	up, leading := 0, true
+	for elem := range strings.SplitSeq(target, "/") {
+		switch {
+		case elem == "..":
+			if !leading {
+				return false
+			}
+			up++
+		case elem != "" && elem != ".":
+			leading = false
+		}
+	}
+	return up <= strings.Count(p, "/") // the depth of the folder of the link
+}
+
+func belowLink(p string, links map[string]bool) bool {
+	// validate reports bad paths but still calls CheckLinks: an absolute path ends at "/", not "."
+	for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
+		if links[dir] {
+			return true
+		}
+	}
+	return false
 }
 
 // gitFiles returns the tracked and the untracked, not ignored files below dir, relative to dir

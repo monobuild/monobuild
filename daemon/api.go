@@ -48,9 +48,11 @@ type ArtifactList struct {
 
 // File is one file of an upload workspace
 type File struct {
-	Path       string `json:"path"`   // Path is relative to the workspace, with slashes
-	SHA256     string `json:"sha256"` // SHA256 is the hex hash of the content, the id of its blob
+	Path       string `json:"path"`             // Path is relative to the workspace, with slashes
+	SHA256     string `json:"sha256,omitempty"` // SHA256 is the hex hash of the content, the id of its blob; empty for a link
 	Executable bool   `json:"executable,omitempty"`
+	// Link is the target of a symbolic link, relative to the folder of the link, with slashes; see CheckLinks
+	Link string `json:"link,omitempty"`
 }
 
 // BuildRequest is the body to create a build

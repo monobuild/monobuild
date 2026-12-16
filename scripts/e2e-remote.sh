@@ -77,9 +77,11 @@ done
 cat >"$S/repo/.MONOBUILD" <<'Y'
 label: app
 artifacts: ["dist/*"]
-commands: ["mkdir -p dist", "echo built > dist/app.txt", "echo key=$DEPLOY_KEY", "echo ci=$CI"]
+commands: ["mkdir -p dist", "echo built > dist/app.txt", "echo key=$DEPLOY_KEY", "echo ci=$CI", "cat ignore-link"]
 Y
 echo "dist/" >"$S/repo/.gitignore"
+ln -s .gitignore "$S/repo/ignore-link" # inside the workspace: uploaded as a link
+ln -s /etc/hosts "$S/repo/hosts"       # outside: skipped
 cd "$S/repo" || exit 1
 R=(--daemon-address "$REMOTE" --daemon-ca "$S/R/cert.pem")
 api() { curl -s --cacert "$S/R/cert.pem" -H "Authorization: Bearer $1" "${@:2}"; }
@@ -94,6 +96,8 @@ grep -qx 'key=\*\*\*' "$S/r1.out" && ! grep -rq e2e-secret-value "$S/r1.out" "$S
 check "R: secret masked in CLI, history and log" $?
 grep -qx 'ci=true' "$S/r1.out"
 check "R: CI=true" $?
+grep -qx 'dist/' "$S/r1.out" && grep -q 'not uploaded: hosts (a link to /etc/hosts' "$S/r1.out"
+check "R: link inside uploaded, link outside skipped" $?
 [ ! -e "$S/repo/dist" ]
 check "R: build ran in the daemon copy, the client dir has no dist" $?
 MONOBUILD_DAEMON_TOKEN=$BT "$MB" -q --daemon "${R[@]}" >"$S/r2.out" 2>&1 && ! grep -q uploading "$S/r2.out"

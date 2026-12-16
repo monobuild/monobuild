@@ -69,6 +69,7 @@ type workspaceState struct {
 
 // syncedFile is a file as sync wrote it; a changed size or time means a build changed it
 type syncedFile struct {
+	Link    string    `json:"link,omitempty"`
 	SHA256  string    `json:"sha256"`
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
@@ -143,7 +144,7 @@ func (u *uploads) missing(files []File) []string {
 	seen := make(map[string]bool, len(files))
 	var missing []string
 	for _, f := range files {
-		if seen[f.SHA256] {
+		if f.Link != "" || seen[f.SHA256] { // a link has no content
 			continue
 		}
 		seen[f.SHA256] = true
@@ -196,6 +197,13 @@ func (u *uploads) sync(key string, files []File) (string, error) {
 	}
 	for _, f := range files {
 		name, mode := filepath.FromSlash(f.Path), fs.FileMode(0o644)
+		if f.Link != "" {
+			if err := writeLink(root, name, f.Link); err != nil {
+				return "", fmt.Errorf("%s: %w", f.Path, err)
+			}
+			next[f.Path] = syncedFile{Link: f.Link}
+			continue
+		}
 		if f.Executable {
 			mode = 0o755
 		}
@@ -214,6 +222,22 @@ func (u *uploads) sync(key string, files []File) (string, error) {
 	}
 	state.Files = next
 	return dir, writeState(statePath, state)
+}
+
+// writeLink makes name a symbolic link to target; through root, so a link that a build made cannot redirect it
+func writeLink(root *os.Root, name, target string) error {
+	if current, err := root.Readlink(name); err == nil && current == filepath.FromSlash(target) {
+		return nil
+	}
+	if dir := filepath.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := root.RemoveAll(name); err != nil {
+		return err
+	}
+	return root.Symlink(filepath.FromSlash(target), name)
 }
 
 func (u *uploads) writeFile(root *os.Root, name, hash string, mode fs.FileMode) (syncedFile, error) {
