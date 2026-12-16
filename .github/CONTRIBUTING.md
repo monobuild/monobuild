@@ -23,7 +23,7 @@ Please note: I have taken the CONTRIBUTING.md from [Atom](https://github.com/ato
 
 ## Code of Conduct
 
-This project and everyone participating in it is governed by the [monobuild Code of Conduct](code_of_conduct.md). By participating, you are expected to uphold this code. Please report unacceptable behavior to [sascha.andres@outlook.com](sascha.andres@outlook.com).
+This project and everyone participating in it is governed by the [monobuild Code of Conduct](code_of_conduct.md). By participating, you are expected to uphold this code. Please report unacceptable behavior to [monobuild@sascha.livingit.de](mailto:monobuild@sascha.livingit.de).
 
 ## What should I know before I get started?
 
