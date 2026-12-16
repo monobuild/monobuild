@@ -1,0 +1,168 @@
+// Copyright © 2026 Sascha Andres <monobuild@sascha.livingit.de>
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+)
+
+// ErrCancelled is the result of a build that was cancelled
+var ErrCancelled = errors.New("build cancelled")
+
+// Client talks to a daemon over its Unix socket
+type Client struct {
+	http *http.Client
+}
+
+// NewClient returns a client for the daemon socket
+func NewClient(socket string) *Client {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}
+	return &Client{http: &http.Client{Transport: transport}}
+}
+
+// Info returns the daemon resource
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var info Info
+	return info, c.do(ctx, http.MethodGet, "/v1/daemon", nil, http.StatusOK, &info)
+}
+
+// Create starts a build
+func (c *Client) Create(ctx context.Context, request BuildRequest) (Build, error) {
+	var build Build
+	return build, c.do(ctx, http.MethodPost, "/v1/builds", request, http.StatusCreated, &build)
+}
+
+// Cancel cancels a queued or running build
+func (c *Client) Cancel(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/builds/"+id, nil, http.StatusAccepted, nil)
+}
+
+// Events calls handle for each event of the build until the stream ends or handle returns an error
+func (c *Client) Events(ctx context.Context, id string, handle func(Event) error) error {
+	resp, err := c.send(ctx, http.MethodGet, "/v1/builds/"+id+"/events", nil, http.StatusOK)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	decoder := json.NewDecoder(resp.Body)
+	for {
+		var event Event
+		if err := decoder.Decode(&event); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if err := handle(event); err != nil {
+			return err
+		}
+	}
+}
+
+// Run creates a build, writes its output to stdout and stderr and returns its result.
+// Cancelling ctx cancels the build; Run still waits for the build to finish.
+func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr io.Writer) error {
+	build, err := c.Create(ctx, request)
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.Cancel(context.Background(), build.ID) })
+	defer stop()
+
+	result := errors.New("the event stream ended before the build finished")
+	err = c.Events(context.Background(), build.ID, func(e Event) error {
+		switch e.Type {
+		case EventOutput:
+			w := stdout
+			if e.Stream == "stderr" {
+				w = stderr
+			}
+			_, err := io.WriteString(w, e.Data)
+			return err
+		case EventQueued:
+			if e.WaitingFor != "" {
+				fmt.Fprintf(stderr, "monobuild: waiting for build %s in the same directory\n", e.WaitingFor)
+			} else {
+				fmt.Fprintln(stderr, "monobuild: waiting for a free build slot")
+			}
+		case EventFinished:
+			switch e.Status {
+			case StatusSucceeded:
+				result = nil
+			case StatusCancelled:
+				result = ErrCancelled
+			default:
+				result = errors.New(e.Error)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return result
+}
+
+// do sends a request and decodes the response body into out if out is not nil
+func (c *Client) do(ctx context.Context, method, path string, body any, want int, out any) error {
+	resp, err := c.send(ctx, method, path, body, want)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// send sends a request; a status other than want becomes an error, a *Problem if the daemon sent one
+func (c *Client) send(ctx context.Context, method, path string, body any, want int) (*http.Response, error) {
+	var reader io.Reader
+	if body != nil {
+		content, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		reader = bytes.NewReader(content)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://monobuild"+path, reader)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == want {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	var problem Problem
+	if err := json.NewDecoder(resp.Body).Decode(&problem); err == nil && problem.Code != "" {
+		return nil, &problem
+	}
+	return nil, fmt.Errorf("%s %s: %s", method, path, resp.Status)
+}

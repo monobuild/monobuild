@@ -20,6 +20,10 @@ func Run() error {
 		return err
 	}
 
+	if viper.GetBool("daemon") {
+		return runInDaemon(dir)
+	}
+
 	cfg := monobuild.NewMonoBuild(dir)
 	cfg.DisableParallelism = viper.GetBool("no-parallelism")
 	cfg.MarkerName = viper.GetString("marker")

@@ -59,6 +59,8 @@ On the root level there are the following commandline parameters possible:
 |Parameter|Description|
 |---|---|
 |--config|Set an alternative config file|
+|--daemon|Send the build to the daemon instead of running it here|
+|--daemon-address|Socket of the daemon (default: the daemon's default socket)|
 |--limit|Build only this build configuration and its dependencies|
 |--log-level|Set log level to trace, debug, info, warn or error; invalid values fall back to warn (default "warn")|
 |--marker|name of marker file (default ".MONOBUILD")|
@@ -114,6 +116,8 @@ If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory
 mise also applies its global config. Use `--no-mise` to turn this off.
 
 ### Daemon
+
+`monobuild --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client.
 
 `monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. The daemon sets `CI=true` for the commands.
 
