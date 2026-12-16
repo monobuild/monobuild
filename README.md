@@ -119,7 +119,7 @@ mise also applies its global config. Use `--no-mise` to turn this off.
 
 `monobuild --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client.
 
-`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
+`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `monobuild --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
 
 The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
 
@@ -140,12 +140,14 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       directory: ""                             # default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history
     web:
       listen: 127.0.0.1:7781                    # address of the web UI; default: off
+    queue:
+      runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 
 The web UI is off by default. With `web.listen` the daemon serves it on that TCP address; `monobuild daemon status` shows the address. It shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. The web UI has no authentication yet: on an address other than localhost, everyone who can connect can read the build output, which can contain secrets. On localhost, the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
 
-The API is HTTP/JSON on the socket: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details.
+The API is HTTP/JSON on the socket: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 

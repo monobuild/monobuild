@@ -43,6 +43,13 @@ type Config struct {
 	Mise           MiseConfig        `yaml:"mise"`
 	History        HistoryConfig     `yaml:"history"`
 	Web            WebConfig         `yaml:"web"`
+	Queue          QueueConfig       `yaml:"queue"`
+}
+
+// QueueConfig configures the queue of builds that wait for their workspace or a slot
+type QueueConfig struct {
+	// RunAll runs every queued build; by default a new build replaces a queued build of the same workspace with the same options
+	RunAll bool `yaml:"runAll"`
 }
 
 // WebConfig configures the web UI

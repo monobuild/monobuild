@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 )
 
 // ErrCancelled is the result of a build that was cancelled
@@ -80,16 +81,36 @@ func (c *Client) Events(ctx context.Context, id string, handle func(Event) error
 
 // Run creates a build, writes its output to stdout and stderr and returns its result.
 // Cancelling ctx cancels the build; Run still waits for the build to finish.
+// If a newer build of the same workspace replaces the queued build, Run follows the newer build.
 func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr io.Writer) error {
 	build, err := c.Create(ctx, request)
 	if err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = c.Cancel(context.Background(), build.ID) })
+	var current atomic.Value // current is the id of the followed build, which ctx cancels
+	current.Store(build.ID)
+	stop := context.AfterFunc(ctx, func() { _ = c.Cancel(context.Background(), current.Load().(string)) })
 	defer stop()
 
+	for id := build.ID; ; {
+		next, err := c.follow(id, stdout, stderr)
+		if next == "" {
+			return err
+		}
+		fmt.Fprintf(stderr, "monobuild: build %s was replaced by the newer build %s of the same directory, following it\n", id, next)
+		id = next
+		current.Store(id)
+		if ctx.Err() != nil { // ctx ended before current changed; the new build is not cancelled yet
+			_ = c.Cancel(context.Background(), id)
+		}
+	}
+}
+
+// follow writes the output of a build; it returns the id of the newer build if the build was superseded
+func (c *Client) follow(id string, stdout, stderr io.Writer) (string, error) {
 	result := errors.New("the event stream ended before the build finished")
-	err = c.Events(context.Background(), build.ID, func(e Event) error {
+	next := ""
+	err := c.Events(context.Background(), id, func(e Event) error {
 		switch e.Type {
 		case EventOutput:
 			w := stdout
@@ -110,6 +131,8 @@ func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr i
 				result = nil
 			case StatusCancelled:
 				result = ErrCancelled
+			case StatusSuperseded:
+				next = e.SupersededBy
 			default:
 				result = errors.New(e.Error)
 			}
@@ -117,9 +140,9 @@ func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr i
 		return nil
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
-	return result
+	return next, result
 }
 
 // do sends a request and decodes the response body into out if out is not nil

@@ -54,6 +54,7 @@ type Server struct {
 
 	mu           sync.Mutex
 	builds       map[string]*build
+	seq          uint64 // seq counts the created builds; it orders builds in the queue
 	workspaces   map[string]*workspace
 	shuttingDown bool
 }
@@ -61,7 +62,28 @@ type Server struct {
 // workspace allows one build at a time in a base directory
 type workspace struct {
 	token  chan struct{}
-	holder string // holder is the id of the build that has the token; guarded by Server.mu
+	holder string                  // holder is the id of the build that has the token; guarded by Server.mu
+	queued map[buildOptions]*build // queued is the newest queued build per options; guarded by Server.mu
+}
+
+// buildOptions are the request fields that must be equal for a new build to replace a queued one
+type buildOptions struct {
+	limit, markerName  string
+	disableParallelism bool
+}
+
+func optionsOf(r BuildRequest) buildOptions {
+	return buildOptions{limit: r.Limit, markerName: r.MarkerName, disableParallelism: r.DisableParallelism}
+}
+
+// workspaceLocked returns the queue state of a workspace path; the caller holds s.mu
+func (s *Server) workspaceLocked(path string) *workspace {
+	ws, ok := s.workspaces[path]
+	if !ok {
+		ws = &workspace{token: make(chan struct{}, 1), queued: make(map[buildOptions]*build)}
+		s.workspaces[path] = ws
+	}
+	return ws
 }
 
 // New returns a server for the configuration; version is reported to clients
@@ -227,6 +249,8 @@ func (s *Server) start(request BuildRequest, mb *monobuild.MonoBuild) (*build, e
 		return nil, errShuttingDown
 	}
 	b := newBuild(s.ctx, request, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
+	s.seq++
+	b.seq = s.seq
 	s.builds[b.info.ID] = b
 	s.running.Add(1)
 	go s.run(b, mb)
@@ -250,6 +274,10 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	}
 
 	release, err := s.acquire(ctx, b)
+	if !s.leaveQueue(b) && err == nil {
+		release() // a newer build replaced b while it took the last token
+		err = context.Canceled
+	}
 	if err != nil {
 		b.finish(err)
 		return
@@ -273,52 +301,98 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	b.finish(mb.RunContext(ctx))
 }
 
+// enqueueLocked registers a build that has to wait; of two waiting builds with the same options,
+// the newer one supersedes the older one. The caller holds s.mu.
+func (s *Server) enqueueLocked(ws *workspace, b *build) {
+	if s.cfg.Queue.RunAll {
+		return
+	}
+	key := optionsOf(b.info.BuildRequest)
+	old := ws.queued[key]
+	switch {
+	case old == nil:
+		ws.queued[key] = b
+	case old.seq < b.seq:
+		old.supersede(b.info.ID)
+		ws.queued[key] = b
+	default: // the goroutine of the older build b came later
+		b.supersede(old.info.ID)
+	}
+}
+
+// leaveQueue removes b from the queue of its workspace; it returns false if a newer build superseded b
+func (s *Server) leaveQueue(b *build) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	queued := s.workspaceLocked(b.info.Workspace.Path).queued
+	if key := optionsOf(b.info.BuildRequest); queued[key] == b {
+		delete(queued, key)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.supersededBy == ""
+}
+
 func (s *Server) forget(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.builds, id)
 }
 
-// acquire waits until the workspace of the build is free and a slot is free; it reports waiting as queued events
+// acquire waits until the workspace of the build is free and a slot is free; it reports waiting as queued events.
+// The first try and the queue entry are one step under s.mu, so only a build that waits can be superseded.
 func (s *Server) acquire(ctx context.Context, b *build) (func(), error) {
-	path := b.info.Workspace.Path
 	s.mu.Lock()
-	ws, ok := s.workspaces[path]
-	if !ok {
-		ws = &workspace{token: make(chan struct{}, 1)}
-		s.workspaces[path] = ws
-	}
+	ws := s.workspaceLocked(b.info.Workspace.Path)
 	holder := ws.holder
+	gotWorkspace := trySend(ws.token)
+	gotSlot := gotWorkspace && trySend(s.slots)
+	if gotWorkspace {
+		ws.holder = b.info.ID
+	}
+	if !gotSlot {
+		s.enqueueLocked(ws, b)
+	}
 	s.mu.Unlock()
 
-	if err := wait(ctx, ws.token, func() { b.add(Event{Type: EventQueued, WaitingFor: holder}, nil) }); err != nil {
-		return nil, err
+	if !gotWorkspace {
+		b.add(Event{Type: EventQueued, WaitingFor: holder}, nil)
+		if err := send(ctx, ws.token); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		ws.holder = b.info.ID
+		s.mu.Unlock()
+		gotSlot = trySend(s.slots)
 	}
-	s.mu.Lock()
-	ws.holder = b.info.ID
-	s.mu.Unlock()
 	releaseWorkspace := func() {
 		s.mu.Lock()
 		ws.holder = ""
 		s.mu.Unlock()
 		<-ws.token
 	}
-
-	if err := wait(ctx, s.slots, func() { b.add(Event{Type: EventQueued}, nil) }); err != nil {
-		releaseWorkspace()
-		return nil, err
+	if !gotSlot {
+		b.add(Event{Type: EventQueued}, nil)
+		if err := send(ctx, s.slots); err != nil {
+			releaseWorkspace()
+			return nil, err
+		}
 	}
 	return func() { <-s.slots; releaseWorkspace() }, nil
 }
 
-// wait puts a token into ch; it calls queued once if it has to wait
-func wait(ctx context.Context, ch chan struct{}, queued func()) error {
+// trySend puts a token into ch if there is room
+func trySend(ch chan struct{}) bool {
 	select {
 	case ch <- struct{}{}:
-		return nil
+		return true
 	default:
+		return false
 	}
-	queued()
+}
+
+// send waits until it can put a token into ch or ctx ends
+func send(ctx context.Context, ch chan struct{}) error {
 	select {
 	case ch <- struct{}{}:
 		return nil

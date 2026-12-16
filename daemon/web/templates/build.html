@@ -11,6 +11,7 @@
 <p class="status-line">{{template "status" .Build.Status}}
 <span class="meta">created {{datetime .Build.CreatedAt}}{{with .Build.StartedAt}} · started {{datetime .}}{{end}}{{with .Build.FinishedAt}} · finished {{datetime .}}{{end}}{{if .Build.StartedAt}} · {{duration .Build.StartedAt .Build.FinishedAt}}{{end}}{{with .Build.Limit}} · limit {{.}}{{end}}</span></p>
 {{with .Build.Error}}<p class="error">{{.}}</p>{{end}}
+{{with .Build.SupersededBy}}<p class="hint">A newer build of the same directory with the same options replaced this build before it started: <a href="/builds/{{.}}" class="mono">{{.}}</a></p>{{end}}
 {{template "graph" .Graph}}
 </section>
 {{end}}

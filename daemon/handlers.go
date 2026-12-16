@@ -119,10 +119,10 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 	if v := values.Get("status"); v != "" {
 		for status := range strings.SplitSeq(v, ",") {
 			switch Status(status) {
-			case StatusQueued, StatusRunning, StatusSucceeded, StatusFailed, StatusCancelled:
+			case StatusQueued, StatusRunning, StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded:
 				query.statuses = append(query.statuses, Status(status))
 			default:
-				invalid["status"] = FieldError{v, "must be a comma separated list of queued, running, succeeded, failed, cancelled"}
+				invalid["status"] = FieldError{v, "must be a comma separated list of queued, running, succeeded, failed, cancelled, superseded"}
 			}
 		}
 	}

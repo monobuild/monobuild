@@ -45,6 +45,8 @@ const (
 	StatusSucceeded Status = "succeeded"
 	StatusFailed    Status = "failed"
 	StatusCancelled Status = "cancelled"
+	// StatusSuperseded is a queued build that a newer build of the same workspace with the same options replaced
+	StatusSuperseded Status = "superseded"
 )
 
 // Build is the build resource
@@ -56,7 +58,9 @@ type Build struct {
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	Error      string     `json:"error,omitempty"` // Error is the reason of a failed build
-	Stages     []Stage    `json:"stages"`          // Stages is the graph of the build in execution order
+	// SupersededBy is the id of the build that replaced this queued build
+	SupersededBy string  `json:"supersededBy,omitempty"`
+	Stages       []Stage `json:"stages"` // Stages is the graph of the build in execution order
 }
 
 // Stage is a step of the build graph; its configurations depend only on earlier stages
@@ -120,6 +124,7 @@ type Event struct {
 	Data          string    `json:"data,omitempty"`
 	Status        Status    `json:"status,omitempty"`
 	Error         string    `json:"error,omitempty"`
+	SupersededBy  string    `json:"supersededBy,omitempty"` // SupersededBy is set on the finished event of a superseded build
 }
 
 // Info is the daemon resource

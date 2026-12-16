@@ -40,6 +40,7 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 .mono { color: var(--text-secondary); }
 .breadcrumb { margin: 0; font: var(--text-meta); }
 .hint, .empty { color: var(--text-muted); margin: 0; }
+.status-line + .hint { margin-bottom: var(--space-4); }
 
 .card {
   position: relative;
@@ -79,7 +80,7 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 .status-failed { --status: var(--danger); }
 .status-running { --status: var(--accent); }
 .status-queued, .status-pending { --status: var(--warning); }
-.status-cancelled, .status-skipped, .status-notRun { --status: var(--text-muted); }
+.status-cancelled, .status-superseded, .status-skipped, .status-notRun { --status: var(--text-muted); }
 [data-mode="dark"] .status-succeeded { --status: oklch(0.75 0.15 150); }
 [data-mode="dark"] .status-failed { --status: oklch(0.72 0.17 25); }
 [data-mode="dark"] .status-queued, [data-mode="dark"] .status-pending { --status: oklch(0.8 0.14 75); }

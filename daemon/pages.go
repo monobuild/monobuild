@@ -52,7 +52,7 @@ func (s *Server) overview(r *http.Request) overviewView {
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= maxPageSize {
 		limit = n
 	}
-	history := s.page(listQuery{statuses: []Status{StatusSucceeded, StatusFailed, StatusCancelled}, limit: limit})
+	history := s.page(listQuery{statuses: []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded}, limit: limit})
 	view := overviewView{
 		Running:      s.page(listQuery{statuses: []Status{StatusQueued, StatusRunning}, limit: maxPageSize}).Items,
 		History:      history.Items,

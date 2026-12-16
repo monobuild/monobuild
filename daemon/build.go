@@ -34,13 +34,15 @@ type build struct {
 	maxOutput int64  // maxOutput is the output limit per configuration in bytes
 	store     *store // store keeps the build on disk; nil without history
 
-	mu          sync.Mutex
-	info        Build
-	events      []Event
-	changed     chan struct{}    // changed is closed and replaced when an event is added
-	outputBytes map[string]int64 // outputBytes counts the output per configuration; above maxOutput means truncated
-	eventLog    *os.File         // eventLog receives the events; nil without history
-	storeFailed bool             // storeFailed is set after the first store error, which is logged
+	mu           sync.Mutex
+	info         Build
+	events       []Event
+	changed      chan struct{}    // changed is closed and replaced when an event is added
+	outputBytes  map[string]int64 // outputBytes counts the output per configuration; above maxOutput means truncated
+	eventLog     *os.File         // eventLog receives the events; nil without history
+	storeFailed  bool             // storeFailed is set after the first store error, which is logged
+	supersededBy string           // supersededBy is the id of the newer build that replaced this queued build
+	seq          uint64           // seq is the creation order; set by Server.start before the build runs
 }
 
 func newBuild(ctx context.Context, request BuildRequest, stages []Stage, maxOutput int64, st *store) *build {
@@ -215,17 +217,30 @@ func (b *build) start() {
 }
 
 // finish sets the result; a cancelled context means the build was cancelled
+// supersede ends a queued build that the build with id replaces
+func (b *build) supersede(id string) {
+	b.mu.Lock()
+	b.supersededBy = id
+	b.mu.Unlock()
+	b.cancel()
+}
+
 func (b *build) finish(err error) {
+	b.mu.Lock()
+	by := b.supersededBy
+	b.mu.Unlock()
 	status, message := StatusSucceeded, ""
 	switch {
+	case by != "":
+		status = StatusSuperseded
 	case errors.Is(b.ctx.Err(), context.Canceled):
 		status = StatusCancelled
 	case err != nil:
 		status, message = StatusFailed, err.Error()
 	}
-	b.add(Event{Type: EventFinished, Status: status, Error: message}, func(info *Build) {
+	b.add(Event{Type: EventFinished, Status: status, Error: message, SupersededBy: by}, func(info *Build) {
 		now := time.Now().UTC()
-		info.Status, info.FinishedAt, info.Error = status, &now, message
+		info.Status, info.FinishedAt, info.Error, info.SupersededBy = status, &now, message, by
 		for i := range info.Stages {
 			for j := range info.Stages[i].Configurations {
 				if c := &info.Stages[i].Configurations[j]; c.Status == ConfigurationPending {
