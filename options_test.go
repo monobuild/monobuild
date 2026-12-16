@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -136,5 +137,43 @@ func TestRunContextCancel(t *testing.T) {
 	}
 	if d := time.Since(begin); d > 5*time.Second {
 		t.Fatalf("cancel took %s", d)
+	}
+}
+
+func TestOutputPerConfiguration(t *testing.T) {
+	c := newBuild(t,
+		&BuildConfiguration{Label: "a", Parallel: true, Commands: []string{"echo a; echo a-err >&2"}},
+		&BuildConfiguration{Label: "b", Parallel: true, Commands: []string{"echo b"}},
+	)
+	buffers := map[string]*[2]bytes.Buffer{"a": {}, "b": {}}
+	c.Output = func(bc *BuildConfiguration) (io.Writer, io.Writer) {
+		return &buffers[bc.Label][0], &buffers[bc.Label][1]
+	}
+	if err := c.Setup(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if buffers["a"][0].String() != "a\n" || buffers["a"][1].String() != "a-err\n" || buffers["b"][0].String() != "b\n" {
+		t.Fatalf("a %q %q, b %q", buffers["a"][0].String(), buffers["a"][1].String(), buffers["b"][0].String())
+	}
+}
+
+func TestStages(t *testing.T) {
+	c := newBuild(t,
+		&BuildConfiguration{Label: "a"},
+		&BuildConfiguration{Label: "b", Dependencies: []string{"a"}},
+		&BuildConfiguration{Label: "c"},
+	)
+	if err := c.Setup("b"); err != nil {
+		t.Fatal(err)
+	}
+	stages := c.Stages()
+	if len(stages) != 2 || len(stages[0].Configurations) != 2 || stages[1].Configurations[0].Label != "b" {
+		t.Fatalf("got %v", stages)
+	}
+	if !stages[0].Configurations[1].Skipped() || stages[0].Configurations[0].Skipped() {
+		t.Fatal("c must be skipped, a not")
 	}
 }

@@ -54,6 +54,11 @@ func (configuration *BuildConfiguration) Directory() string {
 	return configuration.directory
 }
 
+// Skipped reports whether Setup excluded the configuration because of the limit
+func (configuration *BuildConfiguration) Skipped() bool {
+	return configuration.skip
+}
+
 // run executes the commands of a configuration and stops at the first error
 func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) (err error) {
 	log := stage.Log.WithField("method", "run")
@@ -84,6 +89,9 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 	stdin := cmp.Or[io.Reader](build.Stdin, os.Stdin)
 	stdout := cmp.Or[io.Writer](build.Stdout, os.Stdout)
 	stderr := cmp.Or[io.Writer](build.Stderr, os.Stderr)
+	if build.Output != nil {
+		stdout, stderr = build.Output(configuration)
+	}
 	for _, cmd := range configuration.Commands {
 		log.Debugf("about to run %s", cmd)
 		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")

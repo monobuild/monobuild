@@ -54,6 +54,9 @@ type (
 
 		// OnEvent receives progress events, also at the same time for parallel configurations
 		OnEvent func(Event)
+
+		// Output returns the writers for the commands of one configuration; if it is set, Stdout and Stderr are not used
+		Output func(configuration *BuildConfiguration) (stdout, stderr io.Writer)
 	}
 )
 
@@ -173,6 +176,11 @@ func (c *MonoBuild) printStageInformation(log *logrus.Entry) {
 			log.Debugf("  %s", cfg)
 		}
 	}
+}
+
+// Stages returns the stages that Setup calculated; do not change them
+func (c *MonoBuild) Stages() []*Stage {
+	return slices.Clone(c.stages)
 }
 
 // LoadConfigurations scans the directory tree for build configurations

@@ -155,6 +155,8 @@ To use monobuild create an instance by calling `NewMonobuild` with the base path
     // cfg.Stdin, cfg.Stdout, cfg.Stderr to redirect the commands (default: os.Stdin, os.Stdout, os.Stderr)
     // cfg.Prepare to change the environment of a build configuration before its commands run
     // cfg.OnEvent to receive progress events (stage started, configuration started, finished or skipped)
+    // cfg.Output to give each build configuration its own stdout and stderr writers
+    // cfg.Stages() after Setup to read the stages and their configurations (Skipped() tells the limit result)
 
 A four step process follows:
 
