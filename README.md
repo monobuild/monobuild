@@ -146,7 +146,7 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       listen: 127.0.0.1:7781                    # localhost address of the web UI, without login; default: off
       oidc:                                     # OpenID Connect login of the web UI on the remote and the Tailscale listener; default: token login
         issuer: https://id.example.com          # https (http only for localhost)
-        clientID: monobuild
+        clientID: monobuild                     # the client ID that the provider generated for the app; often not the app name
         clientSecretFile: ~/.config/monobuild/oidc-secret   # mode 0600; leave it out for a public client
         redirectURL: https://build.example.com:7780/auth/callback   # /auth/callback of the remote listener; needed with remote.listen
         group: monobuild                        # the groups claim must contain it; default monobuild; "" lets each user of the issuer in
