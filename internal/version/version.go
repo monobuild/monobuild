@@ -11,23 +11,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package methods
+// Package version holds the version of the build; a release sets the variables with -ldflags -X
+package version
 
 import (
-	"fmt"
-	"os"
+	"strconv"
+	"strings"
 )
 
 var (
-	versionNumber = "develop"
-	commit        = "dirty"
-	date          = "n/a"
+	Number = "develop"
+	Commit = "dirty"
+	Date   = "n/a"
 )
 
-// PrintHeader prints the name and the version unless quiet is set
-func PrintHeader(quiet bool) {
-	if !quiet {
-		fmt.Fprintln(os.Stdout, "monobuild")
-		fmt.Fprintf(os.Stdout, "%s ( %s ) build on %s\n", versionNumber, commit, date)
+// Compatible reports whether two versions have the same major number; a version without a number, such as develop, matches all
+func Compatible(a, b string) bool {
+	major := func(v string) string {
+		m, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
+		return m
 	}
+	ma, mb := major(a), major(b)
+	_, errA := strconv.Atoi(ma)
+	_, errB := strconv.Atoi(mb)
+	return errA != nil || errB != nil || ma == mb
 }

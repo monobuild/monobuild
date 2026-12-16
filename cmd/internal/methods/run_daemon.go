@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/daemon"
+	"github.com/monobuild/monobuild/internal/version"
 )
 
 // runInDaemon sends the build for dir to the daemon and shows its output; the first SIGINT or SIGTERM cancels the build
@@ -27,10 +27,10 @@ func runInDaemon(dir string, o Options) error {
 		return fmt.Errorf("daemon at %s: %w", address, err)
 	}
 	if err != nil {
-		return fmt.Errorf("daemon not reachable at %s: %w (start it with `monobuild daemon install` or `monobuild daemon`, or run without --daemon)", address, err)
+		return fmt.Errorf("daemon not reachable at %s: %w (start it with `monobuild install` or `monobuild`, or run without --daemon)", address, err)
 	}
-	if !compatible(versionNumber, info.Version) {
-		return fmt.Errorf("daemon version %s does not match client version %s", info.Version, versionNumber)
+	if !version.Compatible(version.Number, info.Version) {
+		return fmt.Errorf("daemon version %s does not match client version %s", info.Version, version.Number)
 	}
 
 	workspace := daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir}
@@ -88,18 +88,6 @@ func daemonClient(o Options) (*daemon.Client, string, error) {
 	}
 	client, err := daemon.NewRemoteClient(address, o.DaemonToken, roots)
 	return client, address, err
-}
-
-// compatible reports whether two versions have the same major number; a version without a number, such as develop, matches all
-func compatible(a, b string) bool {
-	major := func(v string) string {
-		m, _, _ := strings.Cut(strings.TrimPrefix(v, "v"), ".")
-		return m
-	}
-	ma, mb := major(a), major(b)
-	_, errA := strconv.Atoi(ma)
-	_, errB := strconv.Atoi(mb)
-	return errA != nil || errB != nil || ma == mb
 }
 
 // checkLabels refuses a build that the daemon would refuse for unmet requirements, before the upload.

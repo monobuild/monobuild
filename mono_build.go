@@ -96,7 +96,7 @@ func (c *MonoBuild) walk() error {
 		var bc BuildConfiguration
 		if err := json.Unmarshal(content, &bc); err != nil {
 			if !bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
-				return fmt.Errorf("%s: a marker is JSON now; convert YAML markers with `monobuild migrate`: %w", marker, err)
+				return fmt.Errorf("%s: a marker is JSON now; convert YAML markers with `mb-cli migrate`: %w", marker, err)
 			}
 			return fmt.Errorf("%s: %w", marker, err)
 		}

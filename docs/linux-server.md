@@ -1,6 +1,6 @@
 # monobuild on a Linux server, as a system service
 
-This guide runs the build daemon on a server as a system-wide systemd service, with its own user `monobuild`. It does not use `monobuild daemon install`, which only writes user services.
+This guide runs the build daemon on a server as a system-wide systemd service, with its own user `monobuild`. It does not use `monobuild install`, which only writes user services.
 
 - Clients on other machines send builds over the **remote TLS listener**, with a token each. They upload their workspace; the server builds it.
 - The **web UI** is on the remote listener (login with OpenID Connect or a token) and, optional, on your tailnet.
@@ -51,7 +51,7 @@ With a self-signed certificate, each client needs a copy of `cert.pem` (not of `
 Create one token for each client. The command needs no daemon:
 
 ```sh
-monobuild daemon token laptop
+monobuild token laptop
 ```
 
 It prints the token one time, and the entry for `remote.tokens`. Give the token to the person of the client, and keep the entry for the next step. The role of an entry is `read`, `build` (default) or `admin`.
@@ -117,7 +117,7 @@ Wants=network-online.target
 [Service]
 User=monobuild
 Group=monobuild
-ExecStart=/usr/local/bin/monobuild daemon --daemon-config /etc/monobuild/daemon.json
+ExecStart=/usr/local/bin/monobuild --daemon-config /etc/monobuild/daemon.json
 Restart=on-failure
 # folders that systemd creates and gives to the user monobuild
 RuntimeDirectory=monobuild
@@ -147,12 +147,12 @@ The log (JSON, one record per line) must have the records `"msg":"listening"` wi
 
 ## 8. Connect a client
 
-On the client, keep the token out of the command line, which other users can see:
+On the client, install `mb-cli` (`go install ./cmd/mb-cli` in the repository, with the same major version as the server). Keep the token out of the command line, which other users can see:
 
 ```sh
 export MONOBUILD_CLI_DAEMON_TOKEN=mbt_...
 cd ~/src/my-repo
-monobuild --daemon --daemon-address https://build.example.com:7780 --daemon-ca ~/server-cert.pem
+mb-cli --daemon --daemon-address https://build.example.com:7780 --daemon-ca ~/server-cert.pem
 ```
 
 Leave out `--daemon-ca` if the certificate is from a CA that the client trusts.
@@ -192,7 +192,7 @@ To serve the web UI on your tailnet too, follow the steps 1 to 4 of [the Tailsca
 The socket has mode 0600 and belongs to `monobuild`, so only that user (and root) can use it. A workspace must be below `allowedRoots` and readable by `monobuild`:
 
 ```sh
-sudo -u monobuild monobuild --daemon --daemon-address /run/monobuild/monobuild.sock
+sudo -u monobuild mb-cli --daemon --daemon-address /run/monobuild/monobuild.sock
 ```
 
 Run this in the workspace folder.

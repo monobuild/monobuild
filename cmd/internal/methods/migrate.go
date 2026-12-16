@@ -88,7 +88,7 @@ func MigrateDaemonConfig(configPath string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("converted %s to %s; check it, then delete %s and restart the daemon (with `monobuild daemon install` if the service names the old file)\n", configPath, target, configPath)
+	fmt.Printf("converted %s to %s; check it, then delete %s and restart the daemon (with `monobuild install` if the service names the old file)\n", configPath, target, configPath)
 	return nil
 }
 

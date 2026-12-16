@@ -115,7 +115,7 @@ printf '%s\n' '<client secret>' > ~/Library/Application\ Support/monobuild/oidc-
 ## 5. Restart the service
 
 ```sh
-monobuild daemon install
+monobuild install
 ```
 
 The builds over the socket work at once; the node joins the tailnet in the background.
@@ -131,7 +131,7 @@ grep -i "login.tailscale.com" ~/Library/Logs/monobuild/daemon.log | tail -n 1
 ## 7. Check the daemon
 
 ```sh
-monobuild daemon status
+monobuild status
 ```
 
 The output must show `tailnet web UI https://monobuild.example-tailnet.ts.net`. The log (JSON, one record per line) must have a record with `"msg":"web UI on the tailnet"`.
@@ -150,7 +150,7 @@ The daemon keeps the node in `~/Library/Application Support/monobuild/tailscale`
 
 ## 10. Remove the tailnet web UI
 
-1. Remove the `web.tailscale` part from `daemon.json` (and `web.oidc` if no other listener uses it), then run `monobuild daemon install`.
+1. Remove the `web.tailscale` part from `daemon.json` (and `web.oidc` if no other listener uses it), then run `monobuild install`.
 2. Remove the node in the admin console (**Machines**).
 3. Delete `~/Library/Application Support/monobuild/tailscale` and the key and secret files.
 

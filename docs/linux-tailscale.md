@@ -115,7 +115,7 @@ printf '%s\n' '<client secret>' > ~/.config/monobuild/oidc-secret
 ## 5. Restart the service
 
 ```sh
-monobuild daemon install
+monobuild install
 ```
 
 On a server, turn on linger, so that the node stays in the tailnet without a login: `loginctl enable-linger "$USER"`.
@@ -133,7 +133,7 @@ journalctl --user -u monobuild | grep -i "login.tailscale.com" | tail -n 1
 ## 7. Check the daemon
 
 ```sh
-monobuild daemon status
+monobuild status
 ```
 
 The output must show `tailnet web UI https://monobuild.example-tailnet.ts.net`. The log (JSON, one record per line) must have a record with `"msg":"web UI on the tailnet"`.
@@ -152,7 +152,7 @@ The daemon keeps the node in `~/.local/state/monobuild/tailscale` (or `$XDG_STAT
 
 ## 10. Remove the tailnet web UI
 
-1. Remove the `web.tailscale` part from `daemon.json` (and `web.oidc` if no other listener uses it), then run `monobuild daemon install`.
+1. Remove the `web.tailscale` part from `daemon.json` (and `web.oidc` if no other listener uses it), then run `monobuild install`.
 2. Remove the node in the admin console (**Machines**).
 3. Delete `~/.local/state/monobuild/tailscale` and the key and secret files.
 

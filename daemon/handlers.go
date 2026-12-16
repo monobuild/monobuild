@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/monobuild/monobuild"
+	"github.com/monobuild/monobuild/internal/version"
 )
 
 func (s *Server) routes() http.Handler {
@@ -61,6 +62,11 @@ var maxRequestBytes int64 = 32 << 20
 
 func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, RoleBuild, "create builds") {
+		return
+	}
+	if v := r.Header.Get(ClientVersionHeader); v == "" || !version.Compatible(v, s.version) {
+		writeProblem(w, r, http.StatusBadRequest, "CLIENT_VERSION_INCOMPATIBLE", fmt.Sprintf(
+			"the daemon has version %s and accepts builds only from a client with the same major version; the header %s has %q", s.version, ClientVersionHeader, v), nil)
 		return
 	}
 	var request BuildRequest

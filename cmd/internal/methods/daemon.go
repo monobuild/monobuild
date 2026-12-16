@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/monobuild/monobuild/daemon"
+	"github.com/monobuild/monobuild/internal/version"
 )
 
 // RunDaemon runs the build daemon until SIGINT or SIGTERM
@@ -20,7 +21,7 @@ func RunDaemon(configPath string) error {
 	setLogger(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return daemon.New(cfg, versionNumber).Serve(ctx)
+	return daemon.New(cfg, version.Number).Serve(ctx)
 }
 
 // PrintToken prints a new client token and the entry for the daemon configuration

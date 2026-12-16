@@ -57,10 +57,10 @@ cat >"$dir/daemon.json" <<Y
   }
 }
 Y
-(cd "$repo" && go build -o "$dir/monobuild" ./cmd/monobuild)
-echo "socket: $sockdir/d.sock (for example: monobuild --daemon --daemon-address $sockdir/d.sock)"
+(cd "$repo" && go build -o "$dir/monobuild" ./cmd/monobuild && go build -o "$dir/mb-cli" ./cmd/mb-cli)
+echo "socket: $sockdir/d.sock (for example: $dir/mb-cli --daemon --daemon-address $sockdir/d.sock)"
 echo "web UI: https://$MONOBUILD_TEST_TS_HOSTNAME.<tailnet>.ts.net once tailscale is up; Ctrl+C stops"
 # in the background, so that the traps run at once; the daemon stops cleanly on SIGTERM
-"$dir/monobuild" daemon --daemon-config "$dir/daemon.json" &
+"$dir/monobuild" --daemon-config "$dir/daemon.json" &
 pid=$!
 wait "$pid"

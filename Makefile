@@ -25,12 +25,14 @@ snapshot: ## Create snapshot build
 release: ## Create release build
 	goreleaser --clean
 
-build: ## build binary to .build folder
-	-rm -f .build/monobuild
-	go build -o ".build/monobuild" cmd/monobuild/main.go
+build: ## build the binaries monobuild (daemon) and mb-cli (client) to .build folder
+	-rm -f .build/monobuild .build/mb-cli
+	go build -o ".build/monobuild" ./cmd/monobuild
+	go build -o ".build/mb-cli" ./cmd/mb-cli
 
-install: build ## install binary to $GOPATH/bin
+install: build ## install the binaries to $GOPATH/bin
 	cp .build/monobuild ${GOPATH}/bin/monobuild
+	cp .build/mb-cli ${GOPATH}/bin/mb-cli
 
 # Self-Documented Makefile see https://marmelab.com/blog/2016/02/29/auto-documented-makefile.html
 help:

@@ -109,7 +109,7 @@ func TestLoadConfigurationsYAMLMarker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, DefaultMarkerName), []byte("label: a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewMonoBuild(dir).LoadConfigurations(); err == nil || !strings.Contains(err.Error(), "monobuild migrate") {
-		t.Fatalf("got %v, want a hint to monobuild migrate", err)
+	if err := NewMonoBuild(dir).LoadConfigurations(); err == nil || !strings.Contains(err.Error(), "mb-cli migrate") {
+		t.Fatalf("got %v, want a hint to mb-cli migrate", err)
 	}
 }

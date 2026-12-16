@@ -102,10 +102,10 @@ func TestLoadConfigYAML(t *testing.T) {
 	if err := os.WriteFile(old, []byte("maxBuilds: 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadConfig(""); err == nil || !strings.Contains(err.Error(), "monobuild daemon migrate") {
+	if _, err := LoadConfig(""); err == nil || !strings.Contains(err.Error(), "monobuild migrate") {
 		t.Errorf("only daemon.yaml: got %v", err)
 	}
-	if _, err := LoadConfig(old); err == nil || !strings.Contains(err.Error(), "monobuild daemon migrate") {
+	if _, err := LoadConfig(old); err == nil || !strings.Contains(err.Error(), "monobuild migrate") {
 		t.Errorf("explicit daemon.yaml: got %v", err)
 	}
 	if err := os.WriteFile(path, []byte(`{"maxBuilds": 2}`), 0o600); err != nil {

@@ -91,7 +91,7 @@ type RemoteConfig struct {
 type TokenConfig struct {
 	Name   string `json:"name"`   // Name identifies the client in logs and builds
 	Role   string `json:"role"`   // Role is read, build or admin; default build
-	SHA256 string `json:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild daemon token prints it
+	SHA256 string `json:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild token prints it
 }
 
 // QueueConfig configures the queue of builds that wait for their workspace or a slot
@@ -198,7 +198,7 @@ func LoadConfig(path string) (Config, error) {
 	case err == nil && len(bytes.TrimSpace(content)) > 0:
 		if err := json.Unmarshal(content, &cfg, ConfigOptions); err != nil {
 			if ext := filepath.Ext(path); ext == ".yaml" || ext == ".yml" {
-				return cfg, fmt.Errorf("%s: the configuration is JSON now; convert it with `monobuild daemon migrate`: %w", path, err)
+				return cfg, fmt.Errorf("%s: the configuration is JSON now; convert it with `monobuild migrate`: %w", path, err)
 			}
 			return cfg, fmt.Errorf("%s: %w", path, err)
 		}
@@ -207,7 +207,7 @@ func LoadConfig(path string) (Config, error) {
 		return cfg, err
 	default: // an old daemon.yaml must not be ignored without a word
 		if old := strings.TrimSuffix(path, ".json") + ".yaml"; fileExists(old) {
-			return cfg, fmt.Errorf("%s is YAML; the configuration is JSON now: convert it with `monobuild daemon migrate`", old)
+			return cfg, fmt.Errorf("%s is YAML; the configuration is JSON now: convert it with `monobuild migrate`", old)
 		}
 	}
 

@@ -2,8 +2,9 @@
 
 project_name: monobuild
 builds:
-  - binary: monobuild
-    main: ./cmd/monobuild/main.go
+  - id: monobuild
+    binary: monobuild
+    main: ./cmd/monobuild
     goos:
       - windows
       - linux
@@ -11,7 +12,20 @@ builds:
     goarch:
       - amd64
       - arm64
-    ldflags: -extldflags "-static" -s -w -X github.com/monobuild/monobuild/cmd/monobuild/methods.versionNumber={{.Version}} -X github.com/monobuild/monobuild/cmd/monobuild/methods.commit={{.Commit}} -X github.com/monobuild/monobuild/cmd/monobuild/methods.date={{.Date}}
+    ldflags: -extldflags "-static" -s -w -X github.com/monobuild/monobuild/internal/version.Number={{.Version}} -X github.com/monobuild/monobuild/internal/version.Commit={{.Commit}} -X github.com/monobuild/monobuild/internal/version.Date={{.Date}}
+    env:
+      - CGO_ENABLED=0
+  - id: mb-cli
+    binary: mb-cli
+    main: ./cmd/mb-cli
+    goos:
+      - windows
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags: -extldflags "-static" -s -w -X github.com/monobuild/monobuild/internal/version.Number={{.Version}} -X github.com/monobuild/monobuild/internal/version.Commit={{.Commit}} -X github.com/monobuild/monobuild/internal/version.Date={{.Date}}
     env:
       - CGO_ENABLED=0
 

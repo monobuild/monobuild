@@ -33,14 +33,14 @@ func TestFlagsAndEnvironment(t *testing.T) {
 		args []string
 		want string // in the output; empty: the command succeeds
 	}{
-		{"cli prefix", []string{"MONOBUILD_CLI_LOG_LEVEL=trace"}, []string{"help"}, `level string "trace"`},
-		{"flag wins", []string{"MONOBUILD_CLI_LOG_LEVEL=trace"}, []string{"help", "--log-level", "warn"}, ""},
-		{"old prefix ignored", []string{"MONOBUILD_LOG_LEVEL=trace"}, []string{"help"}, ""},
-		{"server prefix", []string{"MONOBUILD_SERVER_DAEMON_CONFIG=" + missing}, []string{"daemon"}, missing},
-		{"server flag", nil, []string{"daemon", "-daemon-config", missing}, missing},
-		{"unknown verb", nil, []string{"deamon"}, "did you mean daemon?"},
-		{"missing operand", nil, []string{"daemon", "token"}, "usage: monobuild daemon token <name>"},
-		{"extra operand", nil, []string{"init", "x"}, `unexpected arguments ["x"]`},
+		{"help", nil, []string{"help"}, ""},
+		{"server prefix", []string{"MONOBUILD_SERVER_DAEMON_CONFIG=" + missing}, nil, missing},
+		{"server flag", nil, []string{"-daemon-config", missing}, missing},
+		{"cli prefix ignored", []string{"MONOBUILD_CLI_DAEMON_CONFIG=" + missing}, []string{"-daemon-config", missing + "x"}, missing + "x"},
+		{"no client commands", nil, []string{"init"}, `unknown verb: "init"`},
+		{"unknown verb", nil, []string{"statu"}, "did you mean status?"},
+		{"missing operand", nil, []string{"token"}, "usage: monobuild token <name>"},
+		{"extra operand", nil, []string{"status", "x"}, `unexpected arguments ["x"]`},
 	} {
 		out, err := runMain(t, test.env, test.args...)
 		if test.want == "" {

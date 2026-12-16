@@ -14,7 +14,9 @@ monobuild is build with Go. So you need to have a Go environment up and running.
 
 Within `$GOPATH/src/github.com/monobuild/monobuild` you should be able to run a test:
 
-    go run cmd/monobuild/main.go
+    go run ./cmd/mb-cli
+
+There are two binaries: `mb-cli` is the client (local builds, builds on a daemon, `init`, `migrate`, `artifact get`), and `monobuild` is the build daemon (`install`, `status`, `token` and the other daemon commands).
 
 ## Running the tests
 
@@ -58,7 +60,7 @@ A marker file is JSON and contains a build configuration with the following fiel
 |`requires`|false|Labels that the host must all have, for example `["os:darwin", "xcode"]` (see [Requirements](#requirements))|
 |`artifacts`|false|Glob patterns of files that the daemon keeps after the configuration succeeds, relative to the directory of the marker (see [Artifacts](#artifacts))|
 
-A valid sample (`monobuild init` writes one like it):
+A valid sample (`mb-cli init` writes one like it):
 
     {
       "commands": ["echo new marker"],
@@ -66,11 +68,11 @@ A valid sample (`monobuild init` writes one like it):
       "label": "main"
     }
 
-Markers were YAML before. `monobuild migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `monobuild migrate`. `monobuild migrate` and `monobuild daemon migrate` are temporary: a later release removes them, together with the YAML dependency. Convert your files before then.
+Markers were YAML before. `mb-cli migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `mb-cli migrate`. `mb-cli migrate` and `monobuild migrate` are temporary: a later release removes them, together with the YAML dependency. Convert your files before then.
 
 ### Customization
 
-`monobuild help` (or `-h`) lists the commands and flags. A flag can be written as `-flag` or `--flag`, before or after the command. These flags change the build:
+`mb-cli help` (or `-h`) lists the commands and flags. A flag can be written as `-flag` or `--flag`, before or after the command. These flags change the build:
 
 |Parameter|Description|
 |---|---|
@@ -87,7 +89,7 @@ Markers were YAML before. `monobuild migrate` converts all YAML markers below th
 |--no-parallelism|disable parallel execution of steps|
 |--quiet|Do not show header (version info and name)|
 
-Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon commands, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. There is no config file for the CLI.
+Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon binary `monobuild`, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. There is no config file for the CLI.
 
 ### Sample layout
 
@@ -111,7 +113,7 @@ This will be added to the first stage (no dependency) and executed in parallel a
 
 Some build configurations can run only on some hosts: Go builds almost everywhere, an iOS app only on a Mac with Xcode. A marker names what it needs in `requires`, a list of labels; the configuration runs only on a host that has all of them.
 
-A host has the labels `os:<GOOS>` and `arch:<GOARCH>` (for example `os:darwin` and `arch:arm64`), plus its own labels: `--labels` (or `MONOBUILD_CLI_LABELS`) for a local build, `labels` in the daemon configuration for the daemon. `monobuild daemon status` shows the labels of the daemon. A label is free text, for example `xcode`, `xcode-16`, `gpu` or `signing`. Tools that mise installs, such as Go or Node, are no requirement: mise installs them on each host.
+A host has the labels `os:<GOOS>` and `arch:<GOARCH>` (for example `os:darwin` and `arch:arm64`), plus its own labels: `--labels` (or `MONOBUILD_CLI_LABELS`) for a local build, `labels` in the daemon configuration for the daemon. `monobuild status` shows the labels of the daemon. A label is free text, for example `xcode`, `xcode-16`, `gpu` or `signing`. Tools that mise installs, such as Go or Node, are no requirement: mise installs them on each host.
 
 Before the first command runs, monobuild checks each configuration. A configuration with a missing label cannot run, and neither can the configurations that depend on it. By default the build stops before it starts, with a list of these configurations and their missing labels. With `--skip-unmet` the other configurations run, and monobuild names each skipped one (`monobuild: app-ios skipped: missing labels xcode`); the web UI shows them with the status `unmet`. `--limit` works as before: limited to configurations that can run, there is no error. For a remote daemon the client checks the labels of the daemon before it uploads the workspace. It reads the local markers for that, also markers that `.monobuildignore` leaves out of the upload; leave such a marker out with `--limit`.
 
@@ -129,9 +131,9 @@ mise also applies its global config. Use `--no-mise` to turn this off.
 
 Step-by-step guides for the web UI on macOS and Linux, only on this machine or on your tailnet, are in [docs](docs/README.md).
 
-`monobuild --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client.
+`mb-cli --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client. Client and daemon must have the same major version: `mb-cli` checks the version of the daemon before it sends a build, and the daemon accepts a build (`POST /v1/builds`) only with the header `Monobuild-Client-Version` and a compatible version, else `400` with the code `CLIENT_VERSION_INCOMPATIBLE`. A development build (version `develop`) matches every version.
 
-`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `monobuild --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
+`monobuild` (without a command) runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `mb-cli --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
 
 The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.json` (`~/.config` on Linux, `~/Library/Application Support` on macOS). An unknown field is an error, and a duration is a string such as `"30m"`. All fields are optional; the example shows each field, and the table below explains them:
 
@@ -259,16 +261,16 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`remote.listen`|`":7780"`|TLS address for clients on other machines; default: off|
 |`remote.tlsCert`|`~/.config/monobuild/cert.pem`|certificate chain (PEM)|
 |`remote.tlsKey`|`~/.config/monobuild/key.pem`|private key (PEM)|
-|`remote.tokens`||from monobuild daemon token <name>|
+|`remote.tokens`||from monobuild token <name>|
 |`remote.tokens[].name`|`"laptop"`|name of the client; the history shows it|
 |`remote.tokens[].role`|`build`|read, build (default) or admin|
 |`remote.tokens[].sha256`|`3f1c...`|the hash of the token; the daemon keeps only the hash|
 
-The configuration was YAML (`daemon.yaml`) before. `monobuild daemon migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild daemon install --daemon-config .../daemon.json` again. Like `monobuild migrate`, this command is removed in a later release.
+The configuration was YAML (`daemon.yaml`) before. `monobuild migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild install --daemon-config .../daemon.json` again. Like `mb-cli migrate`, this command is removed in a later release.
 
-To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
+To run the daemon as a user service, use `monobuild install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild status` shows the state, `monobuild uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 
-The web UI shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. `monobuild daemon status` shows its addresses. There are these ways to reach it:
+The web UI shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. `monobuild status` shows its addresses. There are these ways to reach it:
 
 - `web.listen`: plain HTTP on a localhost address, without login, for the user of this machine. Other addresses are refused, and the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
 - `remote.listen`: the remote listener also serves the web UI, over TLS. You log in with a token from `remote.tokens`; the session lasts 12 hours, or until you log out or the daemon restarts. The session cookie is `Secure`, `HttpOnly` and `SameSite=Lax` (Lax, because after an OpenID Connect login the browser comes from the identity provider; the web UI changes nothing with GET requests), and the daemon refuses cross-origin form posts.
@@ -285,11 +287,11 @@ A configuration with `artifacts` (for example `["dist/*.tar.gz", "bin/app"]`) gi
 
 Artifacts belong to the history: they are removed together with the build after `history.days`, and with `history.disabled` no artifacts are kept. The bucket can be a directory (default), S3 (`s3://`, credentials from the AWS SDK: environment, `~/.aws` or the instance role) or Google Cloud Storage (`gs://`, credentials from Application Default Credentials). The daemon writes keys `<build id>/<path>`; a bucket that other daemons also use needs its own prefix (`?prefix=monobuild/`).
 
-`monobuild artifact get <build id>` downloads all artifacts of a build into `--output` (default the current directory) and keeps their paths. It checks the SHA-256 of each file and does not overwrite a file without `--force`. In the web UI the build page lists the artifacts with a download link; the daemon always sends them as a download, never as a page.
+`mb-cli artifact get <build id>` downloads all artifacts of a build into `--output` (default the current directory) and keeps their paths. It checks the SHA-256 of each file and does not overwrite a file without `--force`. In the web UI the build page lists the artifacts with a download link; the daemon always sends them as a download, never as a page.
 
 #### Remote clients
 
-With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_CLI_DAEMON_TOKEN`. For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
+With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_CLI_DAEMON_TOKEN`. For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
 
 Over the remote listener the daemon does not build directories on its own machine (`localPath`): the client uploads its workspace. The client lists the files (in a git repository the files that git does not ignore, else all files except `.git` and `.jj`), and sends their SHA-256 hashes with the build; then it uploads only the files that the daemon does not have yet. The client keeps the hashes in `<user cache dir>/monobuild/hashes` and hashes a file again only when its size, modification time, mode or inode changed; a file changed less than 2 seconds before is always hashed again. A tool that changes a file but keeps its size and modification time (for example `touch -r`) makes the client send the old hash; delete the cache directory in that case. A symbolic link is uploaded as a link when its target is relative and stays inside the workspace: `..` only at the start of the target and not more often than the folder of the link is deep (`sub/up -> ../a.txt`), and no other uploaded file or link is below a link. These rules make sure that a link cannot point outside, also through other links (with `b -> .`, a target `b/../x` would be the parent folder). The client names the links that it does not upload, for example `/etc/hosts` or `../other-repo`, and other special files; the daemon checks the same rules again. A marker file must not be a link. To leave out more files, put a `.monobuildignore` file into the workspace or any folder below it (gitignore syntax; a rule applies to its folder and the folders below, as in git). It also leaves out files that git tracks, for example large test data. The client lets git read the rules, so a `.monobuildignore` needs git, also outside a git repository; files in folders above the workspace do not count. The daemon keeps one directory per token name and client directory, so the files that builds make (for example dependencies or caches) stay for the next build; files that you delete on the client are deleted there too. The daemon removes a directory that no build used for `uploads.days` days (default 30), and file contents that no directory uses.
 

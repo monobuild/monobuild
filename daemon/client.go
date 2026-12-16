@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/monobuild/monobuild/internal/version"
 )
 
 // ErrCancelled is the result of a build that was cancelled
@@ -237,6 +239,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any, want .
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
+	req.Header.Set(ClientVersionHeader, version.Number)
 	switch {
 	case raw:
 		req.Header.Set("Content-Type", "application/octet-stream")

@@ -13,13 +13,13 @@ This guide installs the build daemon as a systemd user service and opens its web
 ```sh
 git clone https://github.com/monobuild/monobuild.git
 cd monobuild
-go install ./cmd/monobuild
+go install ./cmd/monobuild ./cmd/mb-cli
 ```
 
-`go install` puts the binary into `$(go env GOPATH)/bin`, normally `~/go/bin`. Make sure that this folder is in your `PATH`:
+`go install` puts the binaries `monobuild` (the daemon) and `mb-cli` (the client) into `$(go env GOPATH)/bin`, normally `~/go/bin`. Make sure that this folder is in your `PATH`:
 
 ```sh
-command -v monobuild
+command -v monobuild mb-cli
 ```
 
 ## 2. Write the daemon configuration
@@ -50,10 +50,10 @@ Change `allowedRoots` to the folders where your repositories are. The daemon ref
 Run this in a shell that has the `PATH` that your builds need (for example with your tools and mise):
 
 ```sh
-monobuild daemon install
+monobuild install
 ```
 
-The service gets the `PATH` of this shell. If you change your `PATH` later, run `monobuild daemon install` again.
+The service gets the `PATH` of this shell. If you change your `PATH` later, run `monobuild install` again.
 
 The command writes `~/.config/systemd/user/monobuild.service`, enables it and starts it. systemd starts it again after a crash.
 
@@ -68,7 +68,7 @@ loginctl enable-linger "$USER"
 ## 5. Check the daemon
 
 ```sh
-monobuild daemon status
+monobuild status
 ```
 
 The output must show that the service runs, and `web UI http://127.0.0.1:7781`. If not, read the log:
@@ -95,7 +95,7 @@ In a repository in one of the `allowedRoots`:
 
 ```sh
 cd ~/src/my-repo
-monobuild --daemon
+mb-cli --daemon
 ```
 
 The CLI shows the output, and the web UI shows the build with its graph and the live output of each configuration. Ctrl+C in the CLI cancels the build.
@@ -107,7 +107,7 @@ If the repository has a mise configuration, run `mise trust` in it first. The da
 Edit `daemon.json`, then restart the service:
 
 ```sh
-monobuild daemon install
+monobuild install
 ```
 
 `install` replaces the installed service, so this is also the restart. `systemctl --user restart monobuild` also works.
@@ -115,7 +115,7 @@ monobuild daemon install
 ## 9. Remove the service
 
 ```sh
-monobuild daemon uninstall
+monobuild uninstall
 ```
 
 This stops and disables the service and removes the unit file. The history stays in `~/.local/state/monobuild/history`; delete that folder if you do not need it. If you turned on linger only for monobuild, turn it off with `loginctl disable-linger "$USER"`.
@@ -124,8 +124,8 @@ This stops and disables the service and removes the unit file. The history stays
 
 | Symptom | Cause and fix |
 |---|---|
-| `daemon not reachable` | The service does not run. Look at `monobuild daemon status` and the log. Over SSH without linger, the service stops when your last session ends. |
+| `daemon not reachable` | The service does not run. Look at `monobuild status` and the log. Over SSH without linger, the service stops when your last session ends. |
 | `Failed to connect to bus` | The shell has no user session bus, for example after `su`. Log in directly or over SSH as the user. |
-| The build cannot find a tool | The service has an old `PATH`. Run `monobuild daemon install` in a shell with the correct `PATH`. |
+| The build cannot find a tool | The service has an old `PATH`. Run `monobuild install` in a shell with the correct `PATH`. |
 | `... is not inside an allowed root` | The repository is not below `allowedRoots`. Add its folder and restart. |
 | `web.listen ... only localhost addresses` | `web.listen` is not a localhost address. For other devices, use an SSH tunnel or [the Tailscale guide](linux-tailscale.md). |

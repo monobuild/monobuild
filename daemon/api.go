@@ -64,6 +64,9 @@ type BuildRequest struct {
 	SkipUnmet          bool      `json:"skipUnmet,omitempty"`          // SkipUnmet skips configurations whose required labels the daemon lacks; default: the build is refused
 }
 
+// ClientVersionHeader carries the version of the client; the daemon accepts a build only from a client with the same major version
+const ClientVersionHeader = "Monobuild-Client-Version"
+
 // Status is the state of a build
 type Status string
 

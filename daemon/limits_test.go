@@ -91,6 +91,7 @@ func TestCreateRequestTooLarge(t *testing.T) {
 	maxRequestBytes = 1 << 10 // 32 MiB takes the decoder 40 s with -race
 	body := append([]byte(`{"workspace":{"type":"upload","path":"/x","files":[`), bytes.Repeat([]byte(" "), int(maxRequestBytes))...)
 	req, _ := http.NewRequest(http.MethodPost, "http://daemon/v1/builds", bytes.NewReader(body))
+	req.Header.Set(ClientVersionHeader, "test")
 	resp, err := d.client.Do(req)
 	if err != nil {
 		t.Fatal(err)

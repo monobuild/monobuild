@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// testVersion is the version of the test daemons; "test" has no number and matches each client version
+var testVersion = "test"
+
 // testDaemon is a running server with a client for its socket
 type testDaemon struct {
 	root   string // root is the allowed root for workspaces
@@ -46,7 +49,7 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
-	go func() { served <- New(cfg, "test").Serve(ctx) }()
+	go func() { served <- New(cfg, testVersion).Serve(ctx) }()
 	d := &testDaemon{
 		root:   cfg.AllowedRoots[0],
 		socket: cfg.Socket,
@@ -106,6 +109,7 @@ func (d *testDaemon) do(t *testing.T, method, path string, body any) *http.Respo
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(ClientVersionHeader, "test")
 	resp, err := d.client.Do(req)
 	if err != nil {
 		t.Fatal(err)

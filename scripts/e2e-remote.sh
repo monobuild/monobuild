@@ -20,8 +20,9 @@ failed=0
 check() { if [ "$2" -eq 0 ]; then echo "ok   $1"; else echo "FAIL $1"; failed=1; fi; }
 
 mkdir -p "$S/repo" "$S/L" "$S/R"
-(cd "$REPO" && go build -o "$S/monobuild" ./cmd/monobuild) || exit 1
+(cd "$REPO" && go build -o "$S/monobuild" ./cmd/monobuild && go build -o "$S/mb-cli" ./cmd/mb-cli) || exit 1
 MB=$S/monobuild
+CLI=$S/mb-cli
 export HOME=$S/home # after go build, which needs the real module cache: the client keeps its hash cache in HOME
 export XDG_CACHE_HOME=$HOME/.cache # Linux takes this before HOME
 mkdir -p "$HOME"
@@ -31,8 +32,8 @@ REMOTE=https://127.0.0.1:$REMOTE_PORT
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
 	-addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$S/R/key.pem" -out "$S/R/cert.pem" 2>/dev/null || exit 1
-"$MB" daemon token builder >"$S/R/builder.txt"
-"$MB" daemon token reader >"$S/R/reader.txt"
+"$MB" token builder >"$S/R/builder.txt"
+"$MB" token reader >"$S/R/reader.txt"
 BT=$(grep -o 'mbt_[A-Z0-9]*' "$S/R/builder.txt")
 RT=$(grep -o 'mbt_[A-Z0-9]*' "$S/R/reader.txt")
 BH=$(sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p' "$S/R/builder.txt")
@@ -70,9 +71,9 @@ cat >"$S/R/daemon.json" <<Y
   }
 }
 Y
-"$MB" daemon --daemon-config "$S/L/daemon.json" 2>"$S/L/log" &
+"$MB" --daemon-config "$S/L/daemon.json" 2>"$S/L/log" &
 PIDS+=($!)
-"$MB" daemon --daemon-config "$S/R/daemon.json" 2>"$S/R/log" &
+"$MB" --daemon-config "$S/R/daemon.json" 2>"$S/R/log" &
 PIDS+=($!)
 for _ in $(seq 50); do
 	[ -S "$SOCK" ] && [ -S "$RSOCK" ] && break
@@ -91,7 +92,7 @@ api() { curl -s --cacert "$S/R/cert.pem" -H "Authorization: Bearer $1" "${@:2}";
 web() { curl -s --cacert "$S/R/cert.pem" -b "$S/jar" -c "$S/jar" "$@"; }
 sockget() { curl -s --unix-socket "$1" "http://d$2"; }
 
-MONOBUILD_CLI_DAEMON_TOKEN=$BT "$MB" --quiet --daemon "${R[@]}" >"$S/r1.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$BT "$CLI" --quiet --daemon "${R[@]}" >"$S/r1.out" 2>&1
 check "R: remote build succeeds" $?
 grep -q 'uploading 2 files' "$S/r1.out"
 check "R: both files uploaded the first time" $?
@@ -103,13 +104,13 @@ grep -qx 'dist/' "$S/r1.out" && grep -q 'not uploaded: hosts (a link to /etc/hos
 check "R: link inside uploaded, link outside skipped" $?
 [ ! -e "$S/repo/dist" ]
 check "R: build ran in the daemon copy, the client dir has no dist" $?
-MONOBUILD_CLI_DAEMON_TOKEN=$BT "$MB" --quiet --daemon "${R[@]}" >"$S/r2.out" 2>&1 && ! grep -q uploading "$S/r2.out"
+MONOBUILD_CLI_DAEMON_TOKEN=$BT "$CLI" --quiet --daemon "${R[@]}" >"$S/r2.out" 2>&1 && ! grep -q uploading "$S/r2.out"
 check "R: second run uploads nothing" $?
 RID=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 [ "$(sockget "$RSOCK" "/v1/builds/$RID" | jq -r .client)" = builder ]
 check "R: client name recorded" $?
 
-"$MB" --quiet --daemon --daemon-address "$SOCK" >"$S/l1.out" 2>&1
+"$CLI" --quiet --daemon --daemon-address "$SOCK" >"$S/l1.out" 2>&1
 check "L: socket build succeeds" $?
 grep -qx 'key=' "$S/l1.out"
 check "L: no secret configured, DEPLOY_KEY is empty" $?
@@ -117,18 +118,18 @@ LID=$(sockget "$SOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 [ "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$RSOCK" "http://d/v1/builds/$LID")" = 404 ]
 check "histories are separate (L build unknown on R)" $?
 
-MONOBUILD_CLI_DAEMON_TOKEN=$RT "$MB" --quiet --daemon "${R[@]}" >"$S/r3.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$RT "$CLI" --quiet --daemon "${R[@]}" >"$S/r3.out" 2>&1
 [ $? -ne 0 ] && grep -q 'role build' "$S/r3.out"
 check "R: reader cannot build (403 FORBIDDEN)" $?
-MONOBUILD_CLI_DAEMON_TOKEN=$RT "$MB" artifact get "$RID" "${R[@]}" --output "$S/got" >/dev/null 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$RT "$CLI" artifact get "$RID" "${R[@]}" --output "$S/got" >/dev/null 2>&1
 grep -qx built "$S/got/dist/app.txt"
 check "R: reader downloads the artifact" $?
 [ -f "$S/R/bucket/$RID/dist/app.txt" ]
 check "R: artifact is in the configured file:// bucket" $?
-MONOBUILD_CLI_DAEMON_TOKEN=wrong "$MB" artifact get "$RID" "${R[@]}" --output "$S/got2" >"$S/r4.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=wrong "$CLI" artifact get "$RID" "${R[@]}" --output "$S/got2" >"$S/r4.out" 2>&1
 [ $? -ne 0 ] && grep -qi token "$S/r4.out"
 check "R: wrong token refused" $?
-code=$(api "$BT" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+code=$(api "$BT" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'Monobuild-Client-Version: develop' \
 	-d "{\"workspace\":{\"type\":\"localPath\",\"path\":\"$S/repo\"}}" "$REMOTE/v1/builds")
 [ "$code" = 422 ]
 check "R: localPath build over TLS refused ($code)" $?

@@ -40,7 +40,7 @@ func TestRenderPlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"<string>/opt/mono build/monobuild</string>", "<string>daemon</string>", "<string>/cfg/a&amp;b.yaml</string>", "<string>/usr/bin:/a%b</string>"} {
+	for _, want := range []string{"<string>/opt/mono build/monobuild</string>", "<string>/cfg/a&amp;b.yaml</string>", "<string>/usr/bin:/a%b</string>"} {
 		if !strings.Contains(string(content), want) {
 			t.Errorf("plist misses %s", want)
 		}
@@ -61,7 +61,7 @@ func TestRenderUnit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`ExecStart="/opt/$$x/monobuild" "daemon" "--daemon-config" "/cfg/a&b.yaml"`, `Environment="PATH=/usr/bin:/a%%b"`} {
+	for _, want := range []string{`ExecStart="/opt/$$x/monobuild" "--daemon-config" "/cfg/a&b.yaml"`, `Environment="PATH=/usr/bin:/a%%b"`} {
 		if !strings.Contains(string(content), want) {
 			t.Errorf("unit misses %s:\n%s", want, content)
 		}

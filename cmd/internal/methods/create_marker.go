@@ -5,6 +5,8 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+
+	"github.com/monobuild/monobuild/internal/version"
 )
 
 // CreateMarkerFile writes a new marker in the current directory; it fails if the marker exists
@@ -19,7 +21,7 @@ func CreateMarkerFile(markerFileName string) error {
 		Label       string            `json:"label"`
 	}{
 		Commands:    []string{"echo new marker"},
-		Environment: map[string]string{"MONOBUILD_VERSION": versionNumber},
+		Environment: map[string]string{"MONOBUILD_VERSION": version.Number},
 		Label:       filepath.Base(directory),
 	}, jsontext.WithIndent("  "))
 	if err != nil {

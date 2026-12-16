@@ -31,7 +31,7 @@ type Options struct {
 
 // args returns the arguments after the binary
 func (o Options) args() []string {
-	args := []string{"daemon"}
+	var args []string
 	if o.ConfigPath != "" {
 		args = append(args, "--daemon-config", o.ConfigPath)
 	}
