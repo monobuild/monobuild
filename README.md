@@ -134,6 +134,8 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       disabled: false
       path: ""                                  # default: mise from PATH if installed
 
+To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
+
 The API is HTTP/JSON on the socket: `POST /v1/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/events` (NDJSON stream), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details.
 
 ### Parallelism

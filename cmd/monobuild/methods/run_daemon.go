@@ -25,7 +25,7 @@ func runInDaemon(dir string) error {
 	client := daemon.NewClient(socket)
 	info, err := client.Info(context.Background())
 	if err != nil {
-		return fmt.Errorf("daemon not reachable at %s: %w (start it with `monobuild daemon` or run without --daemon)", socket, err)
+		return fmt.Errorf("daemon not reachable at %s: %w (start it with `monobuild daemon install` or `monobuild daemon`, or run without --daemon)", socket, err)
 	}
 	if !compatible(versionNumber, info.Version) {
 		return fmt.Errorf("daemon version %s does not match client version %s", info.Version, versionNumber)

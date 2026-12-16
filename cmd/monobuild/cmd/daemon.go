@@ -33,10 +33,40 @@ or <user config dir>/monobuild/daemon.yaml.`,
 	},
 }
 
+var installCmd = &cobra.Command{
+	Use:   "install",
+	Short: "install the daemon as a launchd user agent (macOS) or systemd user service (Linux) and start it",
+	Long: `Install the daemon as a user service and start it. An installed service is replaced.
+
+The service gets the PATH of this shell and --daemon-config if it is given.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		binary, _ := cmd.Flags().GetString("binary")
+		return methods.InstallService(binary, viper.GetString("daemon-config"))
+	},
+}
+
+var uninstallCmd = &cobra.Command{
+	Use:   "uninstall",
+	Short: "stop the daemon service and remove it",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return methods.UninstallService()
+	},
+}
+
+var statusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "show whether the daemon service is installed and running",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return methods.ServiceStatus()
+	},
+}
+
 func init() {
-	daemonCmd.Flags().String("daemon-config", "", "path of the daemon configuration (default <user config dir>/monobuild/daemon.yaml)")
-	if err := viper.BindPFlag("daemon-config", daemonCmd.Flags().Lookup("daemon-config")); err != nil {
+	daemonCmd.PersistentFlags().String("daemon-config", "", "path of the daemon configuration (default <user config dir>/monobuild/daemon.yaml)")
+	if err := viper.BindPFlag("daemon-config", daemonCmd.PersistentFlags().Lookup("daemon-config")); err != nil {
 		panic(err)
 	}
+	installCmd.Flags().String("binary", "", "path of monobuild for the service (default: this binary)")
+	daemonCmd.AddCommand(installCmd, uninstallCmd, statusCmd)
 	rootCmd.AddCommand(daemonCmd)
 }
