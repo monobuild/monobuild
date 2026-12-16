@@ -1,0 +1,56 @@
+package daemon
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "daemon.yaml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadConfig(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	cfg, err := LoadConfig(writeConfig(t, "maxBuilds: 3\ntimeout: 10m\nallowedRoots: [\"~/src\"]\nsocket: ~/d.sock\nmise:\n  disabled: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxBuilds != 3 || cfg.Timeout != 10*time.Minute || !cfg.Mise.Disabled {
+		t.Fatalf("got %+v", cfg)
+	}
+	if cfg.AllowedRoots[0] != filepath.Join(home, "src") || cfg.Socket != filepath.Join(home, "d.sock") {
+		t.Fatalf("~/ not expanded: %+v", cfg)
+	}
+}
+
+func TestLoadConfigDefaults(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1")
+	home, _ := os.UserHomeDir()
+	cfg, err := LoadConfig(writeConfig(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxBuilds != 1 || cfg.Socket != "/run/user/1/monobuild.sock" || len(cfg.AllowedRoots) != 1 || cfg.AllowedRoots[0] != home {
+		t.Fatalf("got %+v", cfg)
+	}
+}
+
+func TestLoadConfigErrors(t *testing.T) {
+	for name, path := range map[string]string{
+		"unknown key":   writeConfig(t, "maxbuild: 3\n"),
+		"negative":      writeConfig(t, "maxBuilds: -1\n"),
+		"relative root": writeConfig(t, "allowedRoots: [src]\n"),
+		"missing file":  filepath.Join(t.TempDir(), "missing.yaml"),
+	} {
+		if _, err := LoadConfig(path); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}

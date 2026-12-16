@@ -1,0 +1,136 @@
+// Copyright © 2018 Sascha Andres <sascha.andres@outlook.com>
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package daemon runs builds for clients that connect over a Unix socket.
+package daemon
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Config is the configuration of the daemon
+type Config struct {
+	Socket       string            `yaml:"socket"`       // Socket is the path of the Unix socket; default DefaultSocket
+	MaxBuilds    int               `yaml:"maxBuilds"`    // MaxBuilds is the number of builds that run at the same time; default 1
+	AllowedRoots []string          `yaml:"allowedRoots"` // AllowedRoots are the directories that can contain workspaces; default the home directory
+	Environment  map[string]string `yaml:"environment"`  // Environment is added to the environment of each build
+	Timeout      time.Duration     `yaml:"timeout"`      // Timeout stops a build after this time; 0 means no limit
+	LogLevel     string            `yaml:"logLevel"`     // LogLevel is the log level of the daemon
+	Mise         MiseConfig        `yaml:"mise"`
+}
+
+// MiseConfig configures the mise integration
+type MiseConfig struct {
+	Disabled bool   `yaml:"disabled"` // Disabled turns the mise integration off
+	Path     string `yaml:"path"`     // Path is the mise binary; empty means mise from PATH if installed
+}
+
+// DefaultConfigPath returns the well-known path of the daemon configuration
+func DefaultConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "monobuild", "daemon.yaml"), nil
+}
+
+// DefaultSocket returns the default socket path: in XDG_RUNTIME_DIR, else in the user cache directory
+func DefaultSocket() (string, error) {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, "monobuild.sock"), nil
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "monobuild", "monobuild.sock"), nil
+}
+
+// LoadConfig reads the configuration from path and sets defaults.
+// An empty path means DefaultConfigPath; that file is optional, a given path is not.
+func LoadConfig(path string) (Config, error) {
+	var cfg Config
+	explicit := path != ""
+	if !explicit {
+		p, err := DefaultConfigPath()
+		if err != nil {
+			return cfg, err
+		}
+		path = p
+	}
+
+	content, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		decoder := yaml.NewDecoder(bytes.NewReader(content))
+		decoder.KnownFields(true)
+		if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+			return cfg, fmt.Errorf("%s: %w", path, err)
+		}
+	case explicit || !errors.Is(err, fs.ErrNotExist):
+		return cfg, err
+	}
+
+	if err := cfg.setDefaults(); err != nil {
+		return cfg, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// setDefaults fills empty values and checks the configuration
+func (cfg *Config) setDefaults() error {
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 {
+		return errors.New("maxBuilds and timeout must not be negative")
+	}
+	cfg.MaxBuilds = cmp.Or(cfg.MaxBuilds, 1)
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if cfg.Socket == "" {
+		if cfg.Socket, err = DefaultSocket(); err != nil {
+			return err
+		}
+	}
+	cfg.Socket = expandHome(cfg.Socket, home)
+	if len(cfg.AllowedRoots) == 0 {
+		cfg.AllowedRoots = []string{home}
+	}
+	for i, root := range cfg.AllowedRoots {
+		cfg.AllowedRoots[i] = expandHome(root, home)
+		if !filepath.IsAbs(cfg.AllowedRoots[i]) {
+			return fmt.Errorf("allowed root %q is not absolute", root)
+		}
+	}
+	return nil
+}
+
+// expandHome replaces a leading ~/ with the home directory
+func expandHome(path, home string) string {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return path
+}

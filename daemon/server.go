@@ -1,0 +1,296 @@
+// Copyright © 2018 Sascha Andres <sascha.andres@outlook.com>
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package daemon
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/monobuild/monobuild"
+	"github.com/monobuild/monobuild/mise"
+	"github.com/sirupsen/logrus"
+)
+
+const (
+	retention       = 10 * time.Minute // retention is how long a finished build stays available
+	shutdownTimeout = 10 * time.Second // shutdownTimeout limits the wait for cancelled builds at shutdown
+)
+
+// Server runs builds for clients
+type Server struct {
+	cfg     Config
+	version string
+	log     *logrus.Entry
+	useMise bool
+
+	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
+	running sync.WaitGroup  // running counts the build goroutines
+	slots   chan struct{}   // slots limits the builds that run at the same time
+
+	mu           sync.Mutex
+	builds       map[string]*build
+	workspaces   map[string]*workspace
+	shuttingDown bool
+}
+
+// workspace allows one build at a time in a base directory
+type workspace struct {
+	token  chan struct{}
+	holder string // holder is the id of the build that has the token; guarded by Server.mu
+}
+
+// New returns a server for the configuration; version is reported to clients
+func New(cfg Config, version string) *Server {
+	return &Server{
+		cfg:        cfg,
+		version:    version,
+		log:        logrus.WithField("package", "daemon"),
+		slots:      make(chan struct{}, cfg.MaxBuilds),
+		builds:     make(map[string]*build),
+		workspaces: make(map[string]*workspace),
+	}
+}
+
+// Serve listens on the socket until ctx is cancelled, then cancels the builds and waits for them
+func (s *Server) Serve(ctx context.Context) error {
+	if !s.cfg.Mise.Disabled {
+		_, err := mise.New(s.cfg.Mise.Path)
+		switch {
+		case err == nil:
+			s.useMise = true
+		case s.cfg.Mise.Path == "" && errors.Is(err, exec.ErrNotFound):
+			s.log.Info("mise is not installed, tools are not installed")
+		default:
+			return err
+		}
+	}
+
+	ln, err := listen(s.cfg.Socket)
+	if err != nil {
+		return err
+	}
+	s.log.Infof("listening on %s", s.cfg.Socket)
+
+	buildCtx, cancelBuilds := context.WithCancel(context.Background())
+	defer cancelBuilds()
+	s.ctx = buildCtx
+
+	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+
+	s.mu.Lock()
+	s.shuttingDown = true
+	s.mu.Unlock()
+	cancelBuilds()
+	waitCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	go func() { s.running.Wait(); cancel() }()
+	<-waitCtx.Done()
+	if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+		s.log.Warn("builds did not stop in time")
+	}
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancelShutdown()
+	return srv.Shutdown(shutdownCtx)
+}
+
+// listen creates the socket with mode 0600 in a directory with mode 0700 and removes a stale socket
+func listen(path string) (net.Listener, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if conn, err := net.Dial("unix", path); err == nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("a daemon already listens on %s", path)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// start registers the build and runs it in the background
+func (s *Server) start(request BuildRequest, mb *monobuild.MonoBuild) (*build, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shuttingDown {
+		return nil, errShuttingDown
+	}
+	b := newBuild(s.ctx, request)
+	s.builds[b.info.ID] = b
+	s.running.Add(1)
+	go s.run(b, mb)
+	return b, nil
+}
+
+var errShuttingDown = errors.New("the daemon is shutting down")
+
+// run waits for the workspace and a slot, runs the build and removes it after the retention time
+func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
+	defer s.running.Done()
+	defer func() { time.AfterFunc(retention, func() { s.forget(b.info.ID) }) }()
+	defer b.cancel()
+
+	ctx := b.ctx
+	if s.cfg.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.cfg.Timeout)
+		defer cancel()
+	}
+
+	release, err := s.acquire(ctx, b)
+	if err != nil {
+		b.finish(err)
+		return
+	}
+	defer release()
+
+	stdin, err := os.Open(os.DevNull)
+	if err != nil {
+		b.finish(err)
+		return
+	}
+	defer stdin.Close()
+
+	b.start()
+	mb.Stdin = stdin
+	mb.Stdout, mb.Stderr = streamWriter{b, "stdout"}, streamWriter{b, "stderr"}
+	mb.OnEvent = b.onEvent
+	mb.Prepare = s.prepare(b)
+	b.finish(mb.RunContext(ctx))
+}
+
+func (s *Server) forget(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.builds, id)
+}
+
+// acquire waits until the workspace of the build is free and a slot is free; it reports waiting as queued events
+func (s *Server) acquire(ctx context.Context, b *build) (func(), error) {
+	path := b.info.Workspace.Path
+	s.mu.Lock()
+	ws, ok := s.workspaces[path]
+	if !ok {
+		ws = &workspace{token: make(chan struct{}, 1)}
+		s.workspaces[path] = ws
+	}
+	holder := ws.holder
+	s.mu.Unlock()
+
+	if err := wait(ctx, ws.token, func() { b.add(Event{Type: EventQueued, WaitingFor: holder}, nil) }); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	ws.holder = b.info.ID
+	s.mu.Unlock()
+	releaseWorkspace := func() {
+		s.mu.Lock()
+		ws.holder = ""
+		s.mu.Unlock()
+		<-ws.token
+	}
+
+	if err := wait(ctx, s.slots, func() { b.add(Event{Type: EventQueued}, nil) }); err != nil {
+		releaseWorkspace()
+		return nil, err
+	}
+	return func() { <-s.slots; releaseWorkspace() }, nil
+}
+
+// wait puts a token into ch; it calls queued once if it has to wait
+func wait(ctx context.Context, ch chan struct{}, queued func()) error {
+	select {
+	case ch <- struct{}{}:
+		return nil
+	default:
+	}
+	queued()
+	select {
+	case ch <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// prepare returns the Prepare hook of a build: CI=true, the configured environment, then mise
+func (s *Server) prepare(b *build) func(context.Context, *monobuild.BuildConfiguration, []string) ([]string, error) {
+	extra := []string{"CI=true"}
+	for k, v := range s.cfg.Environment {
+		extra = append(extra, k+"="+v)
+	}
+	var tools *mise.Tools
+	if s.useMise {
+		tools, _ = mise.New(s.cfg.Mise.Path) // Serve checked that mise exists
+		tools.Stderr = streamWriter{b, "stderr"}
+	}
+	return func(ctx context.Context, configuration *monobuild.BuildConfiguration, env []string) ([]string, error) {
+		env = append(slices.Clip(env), extra...)
+		if tools == nil {
+			return env, nil
+		}
+		return tools.Prepare(ctx, configuration, env)
+	}
+}
+
+// newMonoBuild loads the markers of the workspace and calculates the stages
+func newMonoBuild(path string, request BuildRequest) (*monobuild.MonoBuild, error) {
+	mb := monobuild.NewMonoBuild(path)
+	mb.MarkerName = cmp.Or(request.MarkerName, monobuild.DefaultMarkerName)
+	mb.DisableParallelism = request.DisableParallelism
+	if err := mb.LoadConfigurations(); err != nil {
+		return nil, err
+	}
+	return mb, mb.Setup(request.Limit)
+}
+
+// allowed checks that path, without symbolic links, is inside an allowed root
+func (s *Server) allowed(path string) error {
+	for _, root := range s.cfg.AllowedRoots {
+		root, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is not inside an allowed root", path)
+}

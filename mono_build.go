@@ -44,7 +44,7 @@ type (
 		DisableParallelism bool   // DisableParallelism can be used to run build independently of markers
 		MarkerName         string // MarkerName is the name of the file with the build configuration
 
-		Stdin  io.Reader // Stdin is the input of the commands; nil means os.Stdin, an empty reader means no input
+		Stdin  io.Reader // Stdin is the input of the commands; nil means os.Stdin; use an *os.File (os.DevNull for no input): all commands share it
 		Stdout io.Writer // Stdout receives the output of the commands; nil means os.Stdout; parallel configurations write at the same time
 		Stderr io.Writer // Stderr receives the errors of the commands; nil means os.Stderr; parallel configurations write at the same time
 

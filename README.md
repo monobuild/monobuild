@@ -113,6 +113,25 @@ If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory
 
 mise also applies its global config. Use `--no-mise` to turn this off.
 
+### Daemon
+
+`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. The daemon sets `CI=true` for the commands.
+
+The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
+
+    socket: ~/.cache/monobuild/monobuild.sock   # default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock
+    maxBuilds: 1                                # builds that run at the same time
+    allowedRoots: ["~/src"]                     # directories that can contain workspaces; default: home directory
+    environment:                                # added to the environment of each build
+      PATH: /usr/local/bin:/usr/bin:/bin
+    timeout: 30m                                # stops a build after this time; default: no limit
+    logLevel: info
+    mise:
+      disabled: false
+      path: ""                                  # default: mise from PATH if installed
+
+The API is HTTP/JSON on the socket: `POST /v1/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/events` (NDJSON stream), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details.
+
 ### Parallelism
 
 Unless `--no-parallelism` is passed first all configurations that are not allowed to run in parallel in a stage are executed and afterward the one that are allowed are executed. As such you _could_ introduce sub stages but this is highly discouraged. It is better to clearly communicate dependencies and adding additional stages. 

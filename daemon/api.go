@@ -1,0 +1,111 @@
+// Copyright © 2018 Sascha Andres <sascha.andres@outlook.com>
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package daemon
+
+import (
+	"fmt"
+	"time"
+)
+
+// WorkspaceLocalPath is the workspace type for a directory on the machine of the daemon
+const WorkspaceLocalPath = "localPath"
+
+// Workspace tells the daemon where the sources of a build are
+type Workspace struct {
+	Type string `json:"type"` // Type is the kind of workspace; only WorkspaceLocalPath for now
+	Path string `json:"path"` // Path is the absolute base directory for WorkspaceLocalPath
+}
+
+// BuildRequest is the body to create a build
+type BuildRequest struct {
+	Workspace          Workspace `json:"workspace"`
+	Limit              string    `json:"limit,omitempty"`              // Limit builds only this build configuration and its dependencies
+	DisableParallelism bool      `json:"disableParallelism,omitempty"` // DisableParallelism runs all configurations one after the other
+	MarkerName         string    `json:"markerName,omitempty"`         // MarkerName is the name of the marker files; default .MONOBUILD
+}
+
+// Status is the state of a build
+type Status string
+
+// The states of a build
+const (
+	StatusQueued    Status = "queued"
+	StatusRunning   Status = "running"
+	StatusSucceeded Status = "succeeded"
+	StatusFailed    Status = "failed"
+	StatusCancelled Status = "cancelled"
+)
+
+// Build is the build resource
+type Build struct {
+	ID string `json:"id"`
+	BuildRequest
+	Status     Status     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Error      string     `json:"error,omitempty"` // Error is the reason of a failed build
+}
+
+// The types of build events
+const (
+	EventQueued                = "queued" // the build waits; WaitingFor is the build that uses the workspace, empty if it waits for a free slot
+	EventStarted               = "started"
+	EventStageStarted          = "stageStarted"
+	EventConfigurationStarted  = "configurationStarted"
+	EventConfigurationFinished = "configurationFinished"
+	EventConfigurationSkipped  = "configurationSkipped"
+	EventOutput                = "output" // Stream is stdout or stderr, Data the text
+	EventFinished              = "finished"
+)
+
+// Event is one line of the event stream of a build
+type Event struct {
+	Time          time.Time `json:"time"`
+	Type          string    `json:"type"`
+	WaitingFor    string    `json:"waitingFor,omitempty"`
+	Stage         string    `json:"stage,omitempty"`
+	Configuration string    `json:"configuration,omitempty"`
+	Stream        string    `json:"stream,omitempty"`
+	Data          string    `json:"data,omitempty"`
+	Status        Status    `json:"status,omitempty"`
+	Error         string    `json:"error,omitempty"`
+}
+
+// Info is the daemon resource
+type Info struct {
+	Version string `json:"version"`
+}
+
+// Problem is an RFC 9457 error response
+type Problem struct {
+	Type       string                `json:"type"`
+	Title      string                `json:"title"`
+	Status     int                   `json:"status"`
+	Detail     string                `json:"detail,omitempty"`
+	Instance   string                `json:"instance,omitempty"`
+	Code       string                `json:"code"`
+	Validation map[string]FieldError `json:"validation,omitempty"`
+}
+
+// FieldError describes one invalid field of a request
+type FieldError struct {
+	Value any    `json:"value"`
+	Error string `json:"error"`
+}
+
+// Error lets clients return a Problem as an error
+func (p *Problem) Error() string {
+	return fmt.Sprintf("%s (%s): %s", p.Title, p.Code, p.Detail)
+}
