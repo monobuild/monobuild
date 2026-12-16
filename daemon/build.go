@@ -38,18 +38,20 @@ type build struct {
 	maxOutput int64  // maxOutput is the output limit per configuration in bytes
 	store     *store // store keeps the build on disk; nil without history
 
-	mu           sync.Mutex
-	info         Build
-	events       []Event
-	changed      chan struct{}        // changed is closed and replaced when an event is added
-	outputBytes  map[string]int64     // outputBytes counts the output per configuration; above maxOutput means truncated
-	eventLog     *os.File             // eventLog receives the events; nil without history
-	storeFailed  bool                 // storeFailed is set after the first store error, which is logged
-	supersededBy string               // supersededBy is the id of the newer build that replaced this queued build
-	masker       *strings.Replacer    // masker hides secret values in the output; nil without secrets
-	pending      map[[2]string][]byte // pending are unfinished lines per configuration and stream, kept back for masking
-	files        []File               // files are the files of an upload workspace; the build resource omits them
-	seq          uint64               // seq is the creation order; set by Server.start before the build runs
+	mu            sync.Mutex
+	info          Build
+	events        []Event
+	changed       chan struct{}        // changed is closed and replaced when an event is added
+	outputBytes   map[string]int64     // outputBytes counts the output per configuration; above maxOutput means truncated
+	eventLog      *os.File             // eventLog receives the events; nil without history
+	storeFailed   bool                 // storeFailed is set after the first store error, which is logged
+	supersededBy  string               // supersededBy is the id of the newer build that replaced this queued build
+	masker        *strings.Replacer    // masker hides secret values in the output; nil without secrets
+	pending       map[[2]string][]byte // pending are unfinished lines per configuration and stream, kept back for masking
+	artifactBytes int64                // artifactBytes are the reserved bytes of artifacts
+	artifactNames map[string]bool      // artifactNames are the kept artifacts, so that two patterns keep a file one time
+	files         []File               // files are the files of an upload workspace; the build resource omits them
+	seq           uint64               // seq is the creation order; set by Server.start before the build runs
 }
 
 func newBuild(ctx context.Context, request BuildRequest, client string, stages []Stage, maxOutput int64, st *store) *build {
@@ -184,6 +186,28 @@ func (b *build) appendLocked(event Event) {
 }
 
 // output adds command output of a configuration up to the output limit
+// reserveArtifact counts size against the limit of the build; false if the artifact does not fit or is kept already
+func (b *build) reserveArtifact(name string, size, limit int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.artifactBytes+size > limit || b.artifactNames[name] {
+		return false
+	}
+	if b.artifactNames == nil {
+		b.artifactNames = make(map[string]bool)
+	}
+	b.artifactBytes += size
+	b.artifactNames[name] = true
+	return true
+}
+
+func (b *build) addArtifact(a Artifact) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.info.Artifacts = append(b.info.Artifacts, a)
+	b.saveLocked()
+}
+
 // setSecrets hides the values in all later output
 func (b *build) setSecrets(values []string) {
 	b.mu.Lock()

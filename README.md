@@ -40,7 +40,8 @@ A marker file contains a build configuration with the following fields:
 |Environment|false|A list of environment variables passed to the commands|
 |Label |true|Label is the name of the build configuration|
 |Dependencies|false|A list of dependencies to other build configurations|
-|Parallel|false|Build configuration may be run in parallel with other build configurations|     
+|Parallel|false|Build configuration may be run in parallel with other build configurations|
+|Artifacts|false|Glob patterns of files that the daemon keeps after the configuration succeeds, relative to the directory of the marker (see [Artifacts](#artifacts))|
 
 A valid sample:
 
@@ -150,6 +151,9 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       - client: "laptop"                        # token name; leave it out for builds over the socket
         path: /Users/me/dev/app                 # workspace: on the client for uploads, on this machine for the socket
         file: ~/.config/monobuild/app.env       # KEY=VALUE lines, # comments; mode 0600; read at each build start
+    artifacts:
+      bucket: ""                                # gocloud.dev blob URL: s3://bucket?region=eu-central-1, gs://bucket, file:///dir; default: <history directory>/artifacts
+      maxBytes: 104857600                       # artifacts kept per build; default 100 MiB
     remote:
       listen: ":7780"                           # TLS address for clients on other machines; default: off
       tlsCert: ~/.config/monobuild/cert.pem     # certificate chain (PEM)
@@ -170,6 +174,14 @@ The web UI shows running and queued builds, the history, and for each build the 
 
 `secrets` gives the builds of one workspace the variables of an env file, after `environment`, so a secret wins over a value with the same name. The file has `KEY=VALUE` lines; the value is everything after the first `=`, without quotes or expansion. The daemon refuses a file that other users can read, and reads it again at each build start, so a change needs no restart. Before output is stored or sent, the daemon replaces each value with `***`. It masks complete lines and holds back an unfinished line until its newline or the end of the build step, so a value is masked also when a program writes it in two parts. Limits: a line longer than 64 KiB is emitted without waiting, so a value across that point is not masked; values in another form (for example base64) are not masked; every value is masked everywhere, so a short value such as `1` hides that text in all output of the workspace.
 
+#### Artifacts
+
+A configuration with `artifacts` (for example `["dist/*.tar.gz", "bin/app"]`) gives files to the daemon. After the configuration succeeds and before the next stage starts, the daemon copies the regular files that match into the artifact bucket; a failed configuration keeps no artifacts. The patterns use the syntax of Go `path.Match` (`*`, `?`, `[...]`), without `**`, and must stay in the workspace. Symbolic links and directories are skipped. A pattern that matches nothing, and a file over `artifacts.maxBytes` for the build, give a line on stderr; the build does not fail. This works for builds over the socket too, so the artifacts are also on the daemon when the build directory is on your machine.
+
+Artifacts belong to the history: they are removed together with the build after `history.days`, and with `history.disabled` no artifacts are kept. The bucket can be a directory (default), S3 (`s3://`, credentials from the AWS SDK: environment, `~/.aws` or the instance role) or Google Cloud Storage (`gs://`, credentials from Application Default Credentials). The daemon writes keys `<build id>/<path>`; a bucket that other daemons also use needs its own prefix (`?prefix=monobuild/`).
+
+`monobuild artifact get <build id>` downloads all artifacts of a build into `--output` (default the current directory) and keeps their paths. It checks the SHA-256 of each file and does not overwrite a file without `--force`. In the web UI the build page lists the artifacts with a download link; the daemon always sends them as a download, never as a page.
+
 #### Remote clients
 
 With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_DAEMON_TOKEN` or as `daemon-token` in the config file (`~/.monobuild.yaml`, which must then have mode 0600). For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
@@ -183,7 +195,7 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them.
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon`. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon`. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 

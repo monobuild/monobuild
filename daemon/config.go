@@ -49,6 +49,15 @@ type Config struct {
 	Remote         RemoteConfig      `yaml:"remote"`
 	Uploads        UploadsConfig     `yaml:"uploads"`
 	Secrets        []SecretsConfig   `yaml:"secrets"`
+	Artifacts      ArtifactsConfig   `yaml:"artifacts"`
+}
+
+// ArtifactsConfig configures where the daemon keeps artifacts; they need the history, which lists and removes them
+type ArtifactsConfig struct {
+	// Bucket is a gocloud.dev/blob URL: s3://bucket?region=eu-central-1, gs://bucket, mem:// or file:///dir;
+	// default a directory in the history directory
+	Bucket   string `yaml:"bucket"`
+	MaxBytes int64  `yaml:"maxBytes"` // MaxBytes limits the artifacts of one build; default 100 MiB
 }
 
 // SecretsConfig adds the variables of an env file to the builds of one workspace and masks their values in the output
@@ -176,9 +185,10 @@ func LoadConfig(path string) (Config, error) {
 
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
-	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 {
-		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days and uploads.days must not be negative")
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 || cfg.Artifacts.MaxBytes < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, uploads.days and artifacts.maxBytes must not be negative")
 	}
+	cfg.Artifacts.MaxBytes = cmp.Or(cfg.Artifacts.MaxBytes, 100<<20)
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
 	cfg.Uploads.Days = cmp.Or(cfg.Uploads.Days, 30)
 	if cfg.Web.Listen != "" {

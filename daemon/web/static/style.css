@@ -145,6 +145,11 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 .node:focus-visible { box-shadow: none; }
 .node:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
 
+/* Artifacts */
+.artifacts-title { margin-top: var(--space-6); }
+.artifacts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.artifacts a { overflow-wrap: anywhere; }
+
 /* Output; the margin keeps the panel below the sticky header after a jump to #output */
 #output { scroll-margin-top: 80px; }
 .legend { margin: 0 0 var(--space-3); }

@@ -13,6 +13,10 @@
 {{with .Build.Error}}<p class="error">{{.}}</p>{{end}}
 {{with .Build.SupersededBy}}<p class="hint">A newer build of the same directory with the same options replaced this build before it started: <a href="/builds/{{.}}" class="mono">{{.}}</a></p>{{end}}
 {{template "graph" .Graph}}
+{{with .Build.Artifacts}}<h2 class="title artifacts-title">Artifacts</h2>
+<ul class="artifacts">
+{{range .}}<li><a href="/builds/{{$.Build.ID}}/artifacts/{{.Path}}" download hx-boost="false" class="mono">{{.Path}}</a> <span class="meta">{{.Configuration}} · {{bytes .Size}}</span></li>
+{{end}}</ul>{{end}}
 </section>
 {{end}}
 

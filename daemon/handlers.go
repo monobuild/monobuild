@@ -43,6 +43,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/builds/{id}", s.cancelBuild)
 	mux.HandleFunc("GET /v1/builds/{id}/events", s.streamEvents)
 	mux.HandleFunc("PUT /v1/blobs/{sha256}", s.putBlob)
+	mux.HandleFunc("GET /v1/builds/{id}/artifacts", s.listArtifacts)
+	mux.HandleFunc("GET /v1/builds/{id}/artifacts/{path...}", s.getArtifact)
 	return mux
 }
 

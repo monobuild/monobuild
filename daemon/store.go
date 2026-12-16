@@ -125,20 +125,22 @@ func (st *store) list() ([]Build, error) {
 	return builds, nil
 }
 
-// prune deletes builds that were created more than days ago
-func (st *store) prune(now time.Time) error {
+// prune deletes builds that were created more than days ago and returns their ids
+func (st *store) prune(now time.Time) ([]string, error) {
 	builds, err := st.list()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	limit := now.AddDate(0, 0, -st.days)
 	var errs []error
+	var removed []string
 	for _, info := range builds {
 		if info.CreatedAt.Before(limit) {
 			errs = append(errs, os.RemoveAll(filepath.Join(st.dir, info.ID)))
+			removed = append(removed, info.ID)
 		}
 	}
-	return errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }
 
 // recover marks builds that were not finished when the daemon stopped as failed

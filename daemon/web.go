@@ -41,6 +41,7 @@ func (s *Server) webMux() *http.ServeMux {
 	mux.HandleFunc("GET /builds/{id}", s.buildPage)
 	mux.HandleFunc("GET /builds/{id}/summary", s.summaryFragment)
 	mux.HandleFunc("GET /builds/{id}/output", s.outputFragment)
+	mux.HandleFunc("GET /builds/{id}/artifacts/{path...}", s.getArtifact)
 	return mux
 }
 

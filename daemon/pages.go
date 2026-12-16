@@ -31,6 +31,7 @@ var templateFiles embed.FS
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"datetime": formatTime,
 	"duration": formatDuration,
+	"bytes":    formatBytes,
 	"query":    url.QueryEscape,
 }).ParseFS(templateFiles, "web/templates/*.html"))
 

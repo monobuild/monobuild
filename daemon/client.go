@@ -65,13 +65,37 @@ func NewRemoteClient(baseURL, token string, roots *x509.CertPool) (*Client, erro
 // Info returns the daemon resource
 func (c *Client) Info(ctx context.Context) (Info, error) {
 	var info Info
-	return info, c.do(ctx, http.MethodGet, "/v1/daemon", nil, http.StatusOK, &info)
+	err := c.do(ctx, http.MethodGet, "/v1/daemon", nil, http.StatusOK, &info)
+	return info, err // c.do fills info; Go does not order a plain operand against a call
 }
 
 // Create starts a build
 func (c *Client) Create(ctx context.Context, request BuildRequest) (Build, error) {
 	var build Build
-	return build, c.do(ctx, http.MethodPost, "/v1/builds", request, http.StatusCreated, &build)
+	err := c.do(ctx, http.MethodPost, "/v1/builds", request, http.StatusCreated, &build)
+	return build, err // c.do fills build; Go does not order a plain operand against a call
+}
+
+// Artifacts returns the artifacts of a build
+func (c *Client) Artifacts(ctx context.Context, id string) ([]Artifact, error) {
+	var list ArtifactList
+	err := c.do(ctx, http.MethodGet, "/v1/builds/"+url.PathEscape(id)+"/artifacts", nil, http.StatusOK, &list)
+	return list.Items, err
+}
+
+// DownloadArtifact writes one artifact of a build to w
+func (c *Client) DownloadArtifact(ctx context.Context, id, artifactPath string, w io.Writer) error {
+	segments := strings.Split(artifactPath, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	resp, err := c.send(ctx, http.MethodGet, "/v1/builds/"+url.PathEscape(id)+"/artifacts/"+strings.Join(segments, "/"), nil, http.StatusOK)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(w, resp.Body)
+	return err
 }
 
 // Cancel cancels a queued or running build

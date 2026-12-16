@@ -57,7 +57,7 @@ func TestStorePrune(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.prune(now); err != nil {
+	if _, err := st.prune(now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(st.dir, old.ID)); !os.IsNotExist(err) {

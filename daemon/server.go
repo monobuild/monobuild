@@ -32,6 +32,7 @@ import (
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/mise"
 	"github.com/sirupsen/logrus"
+	"gocloud.dev/blob"
 )
 
 const (
@@ -50,6 +51,7 @@ type Server struct {
 	// remoteURL is the address for remote clients; empty if it is off
 	remoteURL string
 	uploads   *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
+	artifacts *blob.Bucket      // artifacts keeps the artifacts; nil without history
 	tokens    map[string]string // tokens maps token hashes to names; set with the remote listener
 	roles     map[string]string // roles maps token names to roles; set with the remote listener
 	sessions  *sessions         // sessions are the web UI logins on the remote listener
@@ -122,6 +124,12 @@ func (s *Server) Serve(ctx context.Context) error {
 		if err := s.openStore(ctx); err != nil {
 			return err
 		}
+	}
+	if err := s.openArtifacts(ctx); err != nil {
+		return err
+	}
+	if s.artifacts != nil {
+		defer s.artifacts.Close()
 	}
 
 	uploads, err := newUploads(s.cfg.Uploads.Directory, s.cfg.Uploads.Days)
@@ -220,9 +228,11 @@ func (s *Server) openStore(ctx context.Context) error {
 		s.log.Errorf("history: %v", err)
 	}
 	prune := func() {
-		if err := st.prune(time.Now().UTC()); err != nil {
+		removed, err := st.prune(time.Now().UTC())
+		if err != nil {
 			s.log.Errorf("history: %v", err)
 		}
+		s.removeArtifacts(removed)
 	}
 	s.every(ctx, pruneInterval, prune)
 	s.store = st
@@ -334,7 +344,24 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	mb.Output = func(c *monobuild.BuildConfiguration) (io.Writer, io.Writer) {
 		return streamWriter{b, c.Label, "stdout"}, streamWriter{b, c.Label, "stderr"}
 	}
-	mb.OnEvent = b.onEvent
+	collect := make(map[string]*monobuild.BuildConfiguration)
+	for _, stage := range mb.Stages() {
+		for _, c := range stage.Configurations {
+			if len(c.Artifacts) > 0 {
+				collect[c.Label] = c
+			}
+		}
+	}
+	workspace := b.info.Workspace.Path // the same base directory that newMonoBuild got
+	if b.info.Workspace.Type == WorkspaceUpload {
+		workspace = s.uploads.workspaceDir(b.queueKey())
+	}
+	mb.OnEvent = func(e monobuild.Event) {
+		b.onEvent(e)
+		if c := collect[e.Configuration]; c != nil && e.Type == monobuild.EventConfigurationFinished && e.Err == nil {
+			s.collectArtifacts(ctx, b, workspace, c) // before the next stage, which could change the files
+		}
+	}
 	secretEnv, secretValues, err := s.secretsFor(b)
 	if err != nil {
 		b.finish(err)

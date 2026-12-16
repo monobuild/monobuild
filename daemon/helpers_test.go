@@ -38,6 +38,7 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 		Mise:           MiseConfig{Disabled: true},
 		History:        HistoryConfig{Days: 7, Directory: filepath.Join(dir, "history")},
 		Uploads:        UploadsConfig{Days: 30, Directory: filepath.Join(dir, "uploads")},
+		Artifacts:      ArtifactsConfig{MaxBytes: 100 << 20},
 	}
 	if change != nil {
 		change(&cfg)

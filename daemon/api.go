@@ -33,6 +33,19 @@ type Workspace struct {
 	Files []File `json:"files,omitempty"`
 }
 
+// Artifact is a file that a configuration made and that the daemon kept
+type Artifact struct {
+	Path          string `json:"path"` // Path is relative to the workspace, with slashes
+	Configuration string `json:"configuration"`
+	Size          int64  `json:"size"`
+	SHA256        string `json:"sha256"`
+}
+
+// ArtifactList is the response of GET /v1/builds/{id}/artifacts
+type ArtifactList struct {
+	Items []Artifact `json:"items"`
+}
+
 // File is one file of an upload workspace
 type File struct {
 	Path       string `json:"path"`   // Path is relative to the workspace, with slashes
@@ -75,6 +88,8 @@ type Build struct {
 	// SupersededBy is the id of the build that replaced this queued build
 	SupersededBy string  `json:"supersededBy,omitempty"`
 	Stages       []Stage `json:"stages"` // Stages is the graph of the build in execution order
+	// Artifacts are the files that the daemon kept from configurations that succeeded
+	Artifacts []Artifact `json:"artifacts,omitempty"`
 }
 
 // Stage is a step of the build graph; its configurations depend only on earlier stages

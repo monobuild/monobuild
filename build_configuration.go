@@ -32,6 +32,7 @@ type BuildConfiguration struct {
 	Label        string            `yaml:"label"`        // Label is the name of the build configuration
 	Dependencies []string          `yaml:"dependencies"` // A list of dependencies to other build configurations
 	Parallel     bool              `yaml:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
+	Artifacts    []string          `yaml:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
 
 	directory string `yaml:"-"` // directory is used to store the directory of the build configuration
 	skip      bool   `yaml:"-"` // skip is a flag to skip configuration based on the limit flag
