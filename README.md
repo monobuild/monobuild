@@ -149,6 +149,8 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
     uploads:
       directory: ""                             # default: <user cache dir>/monobuild/uploads
       days: 30                                  # remove an uploaded workspace that no build used for this many days
+      maxFileBytes: 104857600                   # largest uploaded file; default 100 MiB
+      maxBytes: 10737418240                     # uploaded content of all clients together; default 10 GiB
     secrets:                                    # variables for the builds of one workspace; values are masked in the output
       - client: "laptop"                        # token name; leave it out for builds over the socket
         path: /Users/me/dev/app                 # workspace: on the client for uploads, on this machine for the socket
@@ -190,7 +192,11 @@ With `remote.listen` the daemon also accepts clients from other machines, over T
 
 Over the remote listener the daemon does not build directories on its own machine (`localPath`): the client uploads its workspace. The client lists the files (in a git repository the files that git does not ignore, else all files except `.git` and `.jj`), and sends their SHA-256 hashes with the build; then it uploads only the files that the daemon does not have yet. Symbolic links and other special files are not uploaded; the client names them. The daemon keeps one directory per token name and client directory, so the files that builds make (for example dependencies or caches) stay for the next build; files that you delete on the client are deleted there too. The daemon removes a directory that no build used for `uploads.days` days (default 30), and file contents that no directory uses.
 
-Limits: a file larger than `uploads.maxFileBytes` gets `413` with the code `FILE_TOO_LARGE`; the client sends the size first, so the daemon refuses before the content goes over the network. When, and keep them like an SSH private key.
+Limits: a file larger than `uploads.maxFileBytes` gets `413` with the code `FILE_TOO_LARGE`; the client sends the size first, so the daemon refuses before the content goes over the network. When the stored content of all uploads would go over `uploads.maxBytes`, an upload gets `507` with the code `UPLOADS_FULL`; space comes back when the daemon removes unused content. The request that creates a build (with the file list) can have at most 32 MiB (`413`, `REQUEST_TOO_LARGE`). Files that the builds make in the workspace directories do not count against `uploads.maxBytes`; a build can still fill the disk.
+
+Risks of the remote listener:
+
+- A token is the same as a shell on the daemon machine as the daemon user: the build commands run there. Give tokens only to people that you trust with that access, and keep them like an SSH private key.
 - For uploaded workspaces the daemon trusts their mise configuration files automatically, as if you had run `mise trust`. A mise configuration can run commands (for example hooks, tasks and `env._.source`), so this gives no extra protection; it is the same trust as above. On the local socket an untrusted mise configuration still stops the build.
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them.

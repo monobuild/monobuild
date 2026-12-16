@@ -52,14 +52,22 @@ func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL})
 }
 
+// maxRequestBytes limits the JSON of a new build; the file list of an upload workspace is the large part.
+// A variable for the tests only.
+var maxRequestBytes int64 = 32 << 20
+
 func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, RoleBuild, "create builds") {
 		return
 	}
 	var request BuildRequest
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeProblem(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "the request is larger than "+formatBytes(maxRequestBytes), nil)
+			return
+		}
 		writeProblem(w, r, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
@@ -186,6 +194,10 @@ func (s *Server) uploadGraph(request BuildRequest) (*monobuild.MonoBuild, error)
 }
 
 // putBlob stores the content of one file of an upload workspace
+func writeTooLarge(w http.ResponseWriter, r *http.Request, limit int64) {
+	writeProblem(w, r, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is larger than uploads.maxFileBytes ("+formatBytes(limit)+")", nil)
+}
+
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, RoleBuild, "upload content") {
 		return
@@ -196,8 +208,19 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 			map[string]FieldError{"sha256": {hash, "must be 64 lowercase hex digits"}})
 		return
 	}
-	created, err := s.uploads.put(hash, r.Body)
+	limit := s.cfg.Uploads.MaxFileBytes
+	if r.ContentLength > limit {
+		writeTooLarge(w, r, limit)
+		return
+	}
+	created, err := s.uploads.put(hash, http.MaxBytesReader(w, r.Body, limit))
+	_, tooLarge := errors.AsType[*http.MaxBytesError](err)
 	switch {
+	case tooLarge:
+		writeTooLarge(w, r, limit)
+	case errors.Is(err, errUploadsFull):
+		writeProblem(w, r, http.StatusInsufficientStorage, "UPLOADS_FULL",
+			"the uploads of the daemon reached uploads.maxBytes ("+formatBytes(s.cfg.Uploads.MaxBytes)+"); unused content is removed after uploads.days", nil)
 	case errors.Is(err, errHashMismatch):
 		writeProblem(w, r, http.StatusUnprocessableEntity, "HASH_MISMATCH", "the content does not match the hash in the path; did the file change?", nil)
 	case err != nil:

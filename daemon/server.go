@@ -132,7 +132,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		defer s.artifacts.Close()
 	}
 
-	uploads, err := newUploads(s.cfg.Uploads.Directory, s.cfg.Uploads.Days)
+	uploads, err := newUploads(s.cfg.Uploads.Directory, s.cfg.Uploads.Days, s.cfg.Uploads.MaxBytes)
 	if err != nil {
 		return err
 	}

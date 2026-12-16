@@ -94,7 +94,7 @@ func TestUploadBuild(t *testing.T) {
 }
 
 func TestUploadSync(t *testing.T) {
-	u, err := newUploads(t.TempDir(), 30)
+	u, err := newUploads(t.TempDir(), 30, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestUploadMissingBlobs(t *testing.T) {
 }
 
 func TestUploadPrune(t *testing.T) {
-	u, err := newUploads(t.TempDir(), 30)
+	u, err := newUploads(t.TempDir(), 30, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,9 +36,29 @@ var errHashMismatch = errors.New("the content does not match the hash")
 
 // uploads keeps the blobs (content by SHA-256) and the workspaces of uploaded builds
 type uploads struct {
-	dir  string
-	days int        // days removes a workspace that no build used for this many days
-	mu   sync.Mutex // mu orders prune against the start of a sync
+	dir      string
+	days     int          // days removes a workspace that no build used for this many days
+	maxBytes int64        // maxBytes limits the size of all blobs together
+	size     atomic.Int64 // size is the size of all blobs, including the ones that are written now
+	mu       sync.Mutex   // mu orders prune against the start of a sync
+}
+
+// errUploadsFull means that a blob would take the blobs over maxBytes
+var errUploadsFull = errors.New("the uploads directory is full")
+
+// reserved is a writer that counts what it writes against the size of the uploads, and refuses what does not fit
+type reserved struct {
+	u       *uploads
+	written int64
+}
+
+func (r *reserved) Write(p []byte) (int, error) {
+	if r.u.size.Add(int64(len(p))) > r.u.maxBytes {
+		r.u.size.Add(-int64(len(p)))
+		return 0, errUploadsFull
+	}
+	r.written += int64(len(p))
+	return len(p), nil
 }
 
 // workspaceState is the last sync of a workspace, next to its directory
@@ -53,7 +74,7 @@ type syncedFile struct {
 	ModTime time.Time `json:"modTime"`
 }
 
-func newUploads(dir string, days int) (*uploads, error) {
+func newUploads(dir string, days int, maxBytes int64) (*uploads, error) {
 	if dir == "" { // a relative empty path would put the uploads into the working directory
 		return nil, errors.New("the uploads directory is not set")
 	}
@@ -62,7 +83,20 @@ func newUploads(dir string, days int) (*uploads, error) {
 			return nil, err
 		}
 	}
-	return &uploads{dir: dir, days: days}, nil
+	u := &uploads{dir: dir, days: days, maxBytes: maxBytes}
+	var size int64
+	err := filepath.WalkDir(filepath.Join(dir, "blobs"), func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err == nil {
+			size += info.Size()
+		}
+		return err
+	})
+	u.size.Store(size)
+	return u, err
 }
 
 func (u *uploads) blobPath(hash string) string {
@@ -84,14 +118,23 @@ func (u *uploads) put(hash string, r io.Reader) (created bool, err error) {
 	}
 	defer os.Remove(tmp.Name()) // fails after the rename, which is fine
 	sum := sha256.New()
-	_, err = io.Copy(io.MultiWriter(tmp, sum), r)
+	count := &reserved{u: u}
+	defer func() {
+		if !created {
+			u.size.Add(-count.written)
+		}
+	}()
+	_, err = io.Copy(io.MultiWriter(count, tmp, sum), r) // count first: refuse before the disk gets the bytes
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		return false, err
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != hash {
 		return false, errHashMismatch
 	}
-	return true, os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // missing returns the hashes without a blob; it touches the others so that prune keeps them until the build syncs
@@ -239,7 +282,12 @@ func (u *uploads) prune(now time.Time) error {
 				return err
 			}
 			if info, err := d.Info(); err == nil && now.Sub(info.ModTime()) > blobGrace {
-				return os.Remove(path)
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+				if sub == "blobs" { // files in tmp are counted only while put writes them
+					u.size.Add(-info.Size())
+				}
 			}
 			return nil
 		}))

@@ -71,6 +71,11 @@ type SecretsConfig struct {
 type UploadsConfig struct {
 	Directory string `yaml:"directory"` // Directory keeps the blobs and workspaces; default DefaultUploadsDirectory
 	Days      int    `yaml:"days"`      // Days removes a workspace that no build used for this many days; default 30
+	// MaxFileBytes limits one uploaded file; default 100 MiB
+	MaxFileBytes int64 `yaml:"maxFileBytes"`
+	// MaxBytes limits the stored content of all uploads together; default 10 GiB. Files that builds make in the
+	// workspaces do not count.
+	MaxBytes int64 `yaml:"maxBytes"`
 }
 
 // RemoteConfig configures the TLS listener for clients on other machines
@@ -185,12 +190,15 @@ func LoadConfig(path string) (Config, error) {
 
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
-	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 || cfg.Artifacts.MaxBytes < 0 {
-		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, uploads.days and artifacts.maxBytes must not be negative")
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 ||
+		cfg.Uploads.MaxFileBytes < 0 || cfg.Uploads.MaxBytes < 0 || cfg.Artifacts.MaxBytes < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, the uploads limits and artifacts.maxBytes must not be negative")
 	}
 	cfg.Artifacts.MaxBytes = cmp.Or(cfg.Artifacts.MaxBytes, 100<<20)
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
 	cfg.Uploads.Days = cmp.Or(cfg.Uploads.Days, 30)
+	cfg.Uploads.MaxFileBytes = cmp.Or(cfg.Uploads.MaxFileBytes, 100<<20)
+	cfg.Uploads.MaxBytes = cmp.Or(cfg.Uploads.MaxBytes, 10<<30)
 	if cfg.Web.Listen != "" {
 		host, _, err := net.SplitHostPort(cfg.Web.Listen)
 		if err != nil {

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -225,6 +226,11 @@ func (c *Client) send(ctx context.Context, method, path string, body any, want .
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
 		return nil, err
+	}
+	if f, ok := reader.(interface{ Stat() (fs.FileInfo, error) }); ok { // a file: let the daemon refuse a large one before it gets sent
+		if info, err := f.Stat(); err == nil {
+			req.ContentLength = info.Size()
+		}
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
