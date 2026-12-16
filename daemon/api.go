@@ -18,13 +18,26 @@ import (
 	"time"
 )
 
-// WorkspaceLocalPath is the workspace type for a directory on the machine of the daemon
-const WorkspaceLocalPath = "localPath"
+// The workspace types
+const (
+	WorkspaceLocalPath = "localPath" // a directory on the machine of the daemon
+	WorkspaceUpload    = "upload"    // files that the client uploads; the daemon keeps them per client and path
+)
 
 // Workspace tells the daemon where the sources of a build are
 type Workspace struct {
-	Type string `json:"type"` // Type is the kind of workspace; only WorkspaceLocalPath for now
-	Path string `json:"path"` // Path is the absolute base directory for WorkspaceLocalPath
+	Type string `json:"type"` // Type is WorkspaceLocalPath or WorkspaceUpload
+	// Path is the absolute base directory for WorkspaceLocalPath, the directory on the client for WorkspaceUpload
+	Path string `json:"path"`
+	// Files are all files of an upload workspace; the build resource omits them
+	Files []File `json:"files,omitempty"`
+}
+
+// File is one file of an upload workspace
+type File struct {
+	Path       string `json:"path"`   // Path is relative to the workspace, with slashes
+	SHA256     string `json:"sha256"` // SHA256 is the hex hash of the content, the id of its blob
+	Executable bool   `json:"executable,omitempty"`
 }
 
 // BuildRequest is the body to create a build
@@ -53,6 +66,7 @@ const (
 type Build struct {
 	ID string `json:"id"`
 	BuildRequest
+	Client     string     `json:"client,omitempty"` // Client is the token name of a remote client; empty for the socket
 	Status     Status     `json:"status"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
@@ -144,6 +158,7 @@ type Problem struct {
 	Instance   string                `json:"instance,omitempty"`
 	Code       string                `json:"code"`
 	Validation map[string]FieldError `json:"validation,omitempty"`
+	Missing    []string              `json:"missing,omitempty"` // Missing are the blob hashes that a client must upload (code BLOBS_MISSING)
 }
 
 // FieldError describes one invalid field of a request

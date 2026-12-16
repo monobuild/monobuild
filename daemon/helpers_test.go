@@ -37,6 +37,7 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 		Environment:    map[string]string{"MB_CFG": "cfgval"},
 		Mise:           MiseConfig{Disabled: true},
 		History:        HistoryConfig{Days: 7, Directory: filepath.Join(dir, "history")},
+		Uploads:        UploadsConfig{Days: 30, Directory: filepath.Join(dir, "uploads")},
 	}
 	if change != nil {
 		change(&cfg)

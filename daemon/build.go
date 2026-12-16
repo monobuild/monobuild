@@ -42,17 +42,18 @@ type build struct {
 	eventLog     *os.File         // eventLog receives the events; nil without history
 	storeFailed  bool             // storeFailed is set after the first store error, which is logged
 	supersededBy string           // supersededBy is the id of the newer build that replaced this queued build
+	files        []File           // files are the files of an upload workspace; the build resource omits them
 	seq          uint64           // seq is the creation order; set by Server.start before the build runs
 }
 
-func newBuild(ctx context.Context, request BuildRequest, stages []Stage, maxOutput int64, st *store) *build {
+func newBuild(ctx context.Context, request BuildRequest, client string, stages []Stage, maxOutput int64, st *store) *build {
 	ctx, cancel := context.WithCancel(ctx)
 	b := &build{
 		ctx:         ctx,
 		cancel:      cancel,
 		maxOutput:   maxOutput,
 		store:       st,
-		info:        Build{ID: rand.Text(), BuildRequest: request, Status: StatusQueued, CreatedAt: time.Now().UTC(), Stages: stages},
+		info:        Build{ID: rand.Text(), BuildRequest: request, Client: client, Status: StatusQueued, CreatedAt: time.Now().UTC(), Stages: stages},
 		changed:     make(chan struct{}),
 		outputBytes: make(map[string]int64),
 	}
@@ -217,6 +218,14 @@ func (b *build) start() {
 }
 
 // finish sets the result; a cancelled context means the build was cancelled
+// queueKey identifies the workspace for the queue: an upload belongs to its client and client path
+func (b *build) queueKey() string {
+	if b.info.Workspace.Type == WorkspaceUpload {
+		return "upload\x00" + b.info.Client + "\x00" + b.info.Workspace.Path
+	}
+	return b.info.Workspace.Path
+}
+
 // supersede ends a queued build that the build with id replaces
 func (b *build) supersede(id string) {
 	b.mu.Lock()

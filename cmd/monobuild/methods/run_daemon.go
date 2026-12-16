@@ -33,12 +33,24 @@ func runInDaemon(dir string) error {
 		return fmt.Errorf("daemon version %s does not match client version %s", info.Version, versionNumber)
 	}
 
+	workspace := daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir}
+	if strings.Contains(address, "://") { // a remote daemon cannot read this directory
+		files, skipped, err := daemon.Manifest(dir)
+		if err != nil {
+			return err
+		}
+		for _, path := range skipped {
+			fmt.Fprintf(os.Stderr, "monobuild: not uploaded, not a regular file: %s\n", path)
+		}
+		workspace = daemon.Workspace{Type: daemon.WorkspaceUpload, Path: dir, Files: files}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second signal stops the client at once
 
 	return client.Run(ctx, daemon.BuildRequest{
-		Workspace:          daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir},
+		Workspace:          workspace,
 		Limit:              viper.GetString("limit"),
 		DisableParallelism: viper.GetBool("no-parallelism"),
 		MarkerName:         viper.GetString("marker"),

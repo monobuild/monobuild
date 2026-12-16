@@ -47,6 +47,13 @@ type Config struct {
 	Web            WebConfig         `yaml:"web"`
 	Queue          QueueConfig       `yaml:"queue"`
 	Remote         RemoteConfig      `yaml:"remote"`
+	Uploads        UploadsConfig     `yaml:"uploads"`
+}
+
+// UploadsConfig configures the storage of uploaded workspaces
+type UploadsConfig struct {
+	Directory string `yaml:"directory"` // Directory keeps the blobs and workspaces; default DefaultUploadsDirectory
+	Days      int    `yaml:"days"`      // Days removes a workspace that no build used for this many days; default 30
 }
 
 // RemoteConfig configures the TLS listener for clients on other machines
@@ -92,6 +99,12 @@ func DefaultHistoryDirectory() (string, error) {
 	}
 	home, err := os.UserHomeDir()
 	return filepath.Join(home, ".local", "state", "monobuild", "history"), err
+}
+
+// DefaultUploadsDirectory returns <user cache dir>/monobuild/uploads; the content can be uploaded again
+func DefaultUploadsDirectory() (string, error) {
+	dir, err := os.UserCacheDir()
+	return filepath.Join(dir, "monobuild", "uploads"), err
 }
 
 // MiseConfig configures the mise integration
@@ -154,10 +167,11 @@ func LoadConfig(path string) (Config, error) {
 
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
-	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 {
-		return errors.New("maxBuilds, timeout, maxOutputBytes and history.days must not be negative")
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days and uploads.days must not be negative")
 	}
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
+	cfg.Uploads.Days = cmp.Or(cfg.Uploads.Days, 30)
 	if cfg.Web.Listen != "" {
 		host, _, err := net.SplitHostPort(cfg.Web.Listen)
 		if err != nil {
@@ -176,6 +190,12 @@ func (cfg *Config) setDefaults() error {
 			return err
 		}
 	}
+	if cfg.Uploads.Directory == "" {
+		var err error
+		if cfg.Uploads.Directory, err = DefaultUploadsDirectory(); err != nil {
+			return err
+		}
+	}
 	cfg.MaxBuilds = cmp.Or(cfg.MaxBuilds, 1)
 	cfg.MaxOutputBytes = cmp.Or(cfg.MaxOutputBytes, 2<<20)
 
@@ -190,6 +210,7 @@ func (cfg *Config) setDefaults() error {
 	}
 	cfg.Socket = expandHome(cfg.Socket, home)
 	cfg.History.Directory = expandHome(cfg.History.Directory, home)
+	cfg.Uploads.Directory = expandHome(cfg.Uploads.Directory, home)
 	if len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = []string{home}
 	}

@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -102,8 +103,16 @@ func (c *Client) Events(ctx context.Context, id string, handle func(Event) error
 // Run creates a build, writes its output to stdout and stderr and returns its result.
 // Cancelling ctx cancels the build; Run still waits for the build to finish.
 // If a newer build of the same workspace replaces the queued build, Run follows the newer build.
+// For an upload workspace, Run uploads the files that the daemon does not have.
 func (c *Client) Run(ctx context.Context, request BuildRequest, stdout, stderr io.Writer) error {
 	build, err := c.Create(ctx, request)
+	var problem *Problem
+	if errors.As(err, &problem) && problem.Code == "BLOBS_MISSING" {
+		if err := c.upload(request.Workspace, problem.Missing, stderr); err != nil {
+			return err
+		}
+		build, err = c.Create(ctx, request)
+	}
 	if err != nil {
 		return err
 	}
@@ -179,9 +188,10 @@ func (c *Client) do(ctx context.Context, method, path string, body any, want int
 }
 
 // send sends a request; a status other than want becomes an error, a *Problem if the daemon sent one
-func (c *Client) send(ctx context.Context, method, path string, body any, want int) (*http.Response, error) {
-	var reader io.Reader
-	if body != nil {
+// send sends a request; a body that is an io.Reader is sent as it is, other bodies as JSON
+func (c *Client) send(ctx context.Context, method, path string, body any, want ...int) (*http.Response, error) {
+	reader, raw := body.(io.Reader)
+	if body != nil && !raw {
 		content, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -195,14 +205,17 @@ func (c *Client) send(ctx context.Context, method, path string, body any, want i
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	if body != nil {
+	switch {
+	case raw:
+		req.Header.Set("Content-Type", "application/octet-stream")
+	case body != nil:
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == want {
+	if slices.Contains(want, resp.StatusCode) {
 		return resp, nil
 	}
 	defer resp.Body.Close()

@@ -143,6 +143,9 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       listen: 127.0.0.1:7781                    # localhost address of the web UI, without login; default: off
     queue:
       runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
+    uploads:
+      directory: ""                             # default: <user cache dir>/monobuild/uploads
+      days: 30                                  # remove an uploaded workspace that no build used for this many days
     remote:
       listen: ":7780"                           # TLS address for clients on other machines; default: off
       tlsCert: ~/.config/monobuild/cert.pem     # certificate chain (PEM)
@@ -162,7 +165,7 @@ The web UI shows running and queued builds, the history, and for each build the 
 
 With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_DAEMON_TOKEN` or as `daemon-token` in the config file (`~/.monobuild.yaml`, which must then have mode 0600). For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
 
-Over the remote listener the daemon does not build directories on its own machine (`localPath`): a remote client must upload its workspace. The upload is not implemented yet, so remote clients can only read builds, follow their events and cancel them.
+Over the remote listener the daemon does not build directories on its own machine (`localPath`): the client uploads its workspace. The client lists the files (in a git repository the files that git does not ignore, else all files except `.git` and `.jj`), and sends their SHA-256 hashes with the build; then it uploads only the files that the daemon does not have yet. Symbolic links and other special files are not uploaded; the client names them. The daemon keeps one directory per token name and client directory, so the files that builds make (for example dependencies or caches) stay for the next build; files that you delete on the client are deleted there too. The daemon removes a directory that no build used for `uploads.days` days (default 30), and file contents that no directory uses.
 
 Risks of the remote listener:
 
@@ -171,7 +174,7 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens, and cancel their builds. Output can contain secrets.
 - All builds run as the same user, without isolation between them.
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon`. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 

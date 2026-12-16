@@ -3,6 +3,7 @@ package daemon
 import (
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -43,8 +44,12 @@ func TestValidationNamesField(t *testing.T) {
 	if _, ok := problem.Validation["workspace.type"]; !ok {
 		t.Fatalf("got %+v", problem)
 	}
-	if _, ok := problem.Validation["workspace.path"]; !ok {
-		t.Fatalf("got %+v", problem)
+	files := []File{{Path: "a", SHA256: strings.Repeat("0", 64)}}
+	problem = decode[Problem](t, d.do(t, http.MethodPost, "/v1/builds", BuildRequest{Workspace: Workspace{Type: WorkspaceLocalPath, Path: "relative", Files: files}}))
+	for _, field := range []string{"workspace.path", "workspace.files"} {
+		if _, ok := problem.Validation[field]; !ok {
+			t.Fatalf("%s missing: %+v", field, problem)
+		}
 	}
 }
 

@@ -49,6 +49,7 @@ type Server struct {
 	webURL  string // webURL is the address of the web UI; empty if it is off
 	// remoteURL is the address for remote clients; empty if it is off
 	remoteURL string
+	uploads   *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
 	tokens    map[string]string // tokens maps token hashes to names; set with the remote listener
 	sessions  *sessions         // sessions are the web UI logins on the remote listener
 
@@ -122,6 +123,17 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}
 
+	uploads, err := newUploads(s.cfg.Uploads.Directory, s.cfg.Uploads.Days)
+	if err != nil {
+		return err
+	}
+	s.uploads = uploads
+	s.every(ctx, pruneInterval, func() {
+		if err := s.uploads.prune(time.Now()); err != nil {
+			s.log.Errorf("uploads: %v", err)
+		}
+	})
+
 	ln, err := listen(s.cfg.Socket)
 	if err != nil {
 		return err
@@ -181,6 +193,23 @@ func (s *Server) Serve(ctx context.Context) error {
 const pruneInterval = time.Hour
 
 // openStore opens the history, marks builds of a stopped daemon as failed and deletes old builds until ctx is done
+// every runs f now and then at each interval until ctx ends
+func (s *Server) every(ctx context.Context, interval time.Duration, f func()) {
+	f()
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				f()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
 func (s *Server) openStore(ctx context.Context) error {
 	st, err := newStore(s.cfg.History.Directory, s.cfg.History.Days)
 	if err != nil {
@@ -194,19 +223,7 @@ func (s *Server) openStore(ctx context.Context) error {
 			s.log.Errorf("history: %v", err)
 		}
 	}
-	prune()
-	go func() {
-		ticker := time.NewTicker(pruneInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				prune()
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	s.every(ctx, pruneInterval, prune)
 	s.store = st
 	return nil
 }
@@ -253,13 +270,15 @@ func listen(path string) (net.Listener, error) {
 }
 
 // start registers the build and runs it in the background
-func (s *Server) start(request BuildRequest, mb *monobuild.MonoBuild) (*build, error) {
+// start runs a build; files are the files of an upload workspace, which the build resource omits
+func (s *Server) start(request BuildRequest, client string, files []File, mb *monobuild.MonoBuild) (*build, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shuttingDown {
 		return nil, errShuttingDown
 	}
-	b := newBuild(s.ctx, request, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
+	b := newBuild(s.ctx, request, client, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
+	b.files = files
 	s.seq++
 	b.seq = s.seq
 	s.builds[b.info.ID] = b
@@ -294,6 +313,13 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 		return
 	}
 	defer release()
+
+	if b.info.Workspace.Type == WorkspaceUpload { // the graph came from the markers; now the files are needed
+		if mb, err = s.syncUpload(b); err != nil {
+			b.finish(err)
+			return
+		}
+	}
 
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {
@@ -331,11 +357,20 @@ func (s *Server) enqueueLocked(ws *workspace, b *build) {
 	}
 }
 
+// syncUpload writes the uploaded files into the workspace directory and loads the build from there
+func (s *Server) syncUpload(b *build) (*monobuild.MonoBuild, error) {
+	dir, err := s.uploads.sync(b.queueKey(), b.files)
+	if err != nil {
+		return nil, fmt.Errorf("sync of the uploaded workspace: %w", err)
+	}
+	return newMonoBuild(dir, b.info.BuildRequest)
+}
+
 // leaveQueue removes b from the queue of its workspace; it returns false if a newer build superseded b
 func (s *Server) leaveQueue(b *build) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	queued := s.workspaceLocked(b.info.Workspace.Path).queued
+	queued := s.workspaceLocked(b.queueKey()).queued
 	if key := optionsOf(b.info.BuildRequest); queued[key] == b {
 		delete(queued, key)
 	}
@@ -354,7 +389,7 @@ func (s *Server) forget(id string) {
 // The first try and the queue entry are one step under s.mu, so only a build that waits can be superseded.
 func (s *Server) acquire(ctx context.Context, b *build) (func(), error) {
 	s.mu.Lock()
-	ws := s.workspaceLocked(b.info.Workspace.Path)
+	ws := s.workspaceLocked(b.queueKey())
 	holder := ws.holder
 	gotWorkspace := trySend(ws.token)
 	gotSlot := gotWorkspace && trySend(s.slots)
@@ -417,6 +452,14 @@ func (s *Server) prepare(b *build) func(context.Context, *monobuild.BuildConfigu
 	extra := []string{"CI=true"}
 	for k, v := range s.cfg.Environment {
 		extra = append(extra, k+"="+v)
+	}
+	if b.info.Workspace.Type == WorkspaceUpload {
+		// an upload is trusted implicitly: the token holder can run any command anyway (see the README)
+		dir := s.uploads.workspaceDir(b.queueKey())
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
+		extra = append(extra, "MISE_TRUSTED_CONFIG_PATHS="+dir)
 	}
 	var tools *mise.Tools
 	if s.useMise {

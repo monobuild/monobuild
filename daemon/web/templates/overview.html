@@ -29,7 +29,7 @@
 <tbody>
 {{range .}}<tr>
 <td>{{template "status" .Status}}</td>
-<td><a href="/builds/{{.ID}}">{{.Workspace.Path}}</a></td>
+<td>{{with .Client}}<span class="meta">{{.}}:</span> {{end}}<a href="/builds/{{.ID}}">{{.Workspace.Path}}</a></td>
 <td class="mono">{{.Limit}}</td>
 <td class="mono">{{datetime .CreatedAt}}</td>
 <td class="mono">{{duration .StartedAt .FinishedAt}}</td>

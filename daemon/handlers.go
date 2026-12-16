@@ -14,16 +14,24 @@
 package daemon
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/monobuild/monobuild"
 )
 
 func (s *Server) routes() http.Handler {
@@ -34,6 +42,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/builds/{id}", s.getBuild)
 	mux.HandleFunc("DELETE /v1/builds/{id}", s.cancelBuild)
 	mux.HandleFunc("GET /v1/builds/{id}/events", s.streamEvents)
+	mux.HandleFunc("PUT /v1/blobs/{sha256}", s.putBlob)
 	return mux
 }
 
@@ -53,28 +62,46 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields", invalid)
 		return
 	}
-	if _, remote := clientName(r.Context()); remote && request.Workspace.Type == WorkspaceLocalPath {
-		writeProblem(w, r, http.StatusUnprocessableEntity, "WORKSPACE_TYPE_NOT_ALLOWED",
-			"a remote client cannot build a directory on the daemon machine; it must upload its workspace", nil)
-		return
+	client, remote := clientName(r.Context())
+	var mb *monobuild.MonoBuild
+	var files []File
+	var err error
+	switch request.Workspace.Type {
+	case WorkspaceLocalPath:
+		if remote {
+			writeProblem(w, r, http.StatusUnprocessableEntity, "WORKSPACE_TYPE_NOT_ALLOWED",
+				"a remote client cannot build a directory on the daemon machine; it must upload its workspace", nil)
+			return
+		}
+		var path string
+		if path, err = filepath.EvalSymlinks(request.Workspace.Path); err != nil {
+			writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
+				map[string]FieldError{"workspace.path": {request.Workspace.Path, err.Error()}})
+			return
+		}
+		if err := s.allowed(path); err != nil {
+			writeProblem(w, r, http.StatusForbidden, "PATH_NOT_ALLOWED", err.Error(), nil)
+			return
+		}
+		request.Workspace.Path = path
+		mb, err = newMonoBuild(path, request)
+	case WorkspaceUpload:
+		if missing := s.uploads.missing(request.Workspace.Files); len(missing) > 0 {
+			writeJSON(w, http.StatusConflict, "application/problem+json", Problem{
+				Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict, Instance: r.URL.Path,
+				Detail: fmt.Sprintf("upload %d blobs with PUT /v1/blobs/{sha256}, then send the build again", len(missing)),
+				Code:   "BLOBS_MISSING", Missing: missing,
+			})
+			return
+		}
+		mb, err = s.uploadGraph(request)
+		files, request.Workspace.Files = request.Workspace.Files, nil
 	}
-	path, err := filepath.EvalSymlinks(request.Workspace.Path)
-	if err != nil {
-		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
-			map[string]FieldError{"workspace.path": {request.Workspace.Path, err.Error()}})
-		return
-	}
-	if err := s.allowed(path); err != nil {
-		writeProblem(w, r, http.StatusForbidden, "PATH_NOT_ALLOWED", err.Error(), nil)
-		return
-	}
-	request.Workspace.Path = path
-	mb, err := newMonoBuild(path, request)
 	if err != nil {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "INVALID_BUILD", err.Error(), nil)
 		return
 	}
-	b, err := s.start(request, mb)
+	b, err := s.start(request, client, files, mb)
 	if errors.Is(err, errShuttingDown) {
 		writeProblem(w, r, http.StatusServiceUnavailable, "SHUTTING_DOWN", err.Error(), nil)
 		return
@@ -87,13 +114,92 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 // validate checks the fields that do not need the file system
 func validate(request BuildRequest) map[string]FieldError {
 	invalid := make(map[string]FieldError)
-	if request.Workspace.Type != WorkspaceLocalPath {
-		invalid["workspace.type"] = FieldError{request.Workspace.Type, "must be " + WorkspaceLocalPath}
-	}
-	if !filepath.IsAbs(request.Workspace.Path) {
-		invalid["workspace.path"] = FieldError{request.Workspace.Path, "must be an absolute path"}
+	switch request.Workspace.Type {
+	case WorkspaceLocalPath:
+		if !filepath.IsAbs(request.Workspace.Path) {
+			invalid["workspace.path"] = FieldError{request.Workspace.Path, "must be an absolute path"}
+		}
+		if len(request.Workspace.Files) > 0 {
+			invalid["workspace.files"] = FieldError{len(request.Workspace.Files), "must be empty for " + WorkspaceLocalPath}
+		}
+	case WorkspaceUpload:
+		if request.Workspace.Path == "" {
+			invalid["workspace.path"] = FieldError{"", "must not be empty"}
+		}
+		if len(request.Workspace.Files) == 0 {
+			invalid["workspace.files"] = FieldError{0, "must not be empty"}
+		}
+		seen := make(map[string]bool, len(request.Workspace.Files))
+		for i, f := range request.Workspace.Files {
+			field := fmt.Sprintf("workspace.files[%d]", i)
+			// paths come from another machine: only plain relative paths inside the workspace
+			if !fs.ValidPath(f.Path) || f.Path == "." || !filepath.IsLocal(filepath.FromSlash(f.Path)) || seen[f.Path] {
+				invalid[field+".path"] = FieldError{f.Path, "must be a unique relative path with slashes, without . or .. elements"}
+			}
+			seen[f.Path] = true
+			if !validHash(f.SHA256) {
+				invalid[field+".sha256"] = FieldError{f.SHA256, "must be 64 lowercase hex digits"}
+			}
+		}
+	default:
+		invalid["workspace.type"] = FieldError{request.Workspace.Type, "must be " + WorkspaceLocalPath + " or " + WorkspaceUpload}
 	}
 	return invalid
+}
+
+// validHash reports whether h is a lowercase hex SHA-256
+func validHash(h string) bool {
+	b, err := hex.DecodeString(h)
+	return err == nil && len(b) == sha256.Size && h == strings.ToLower(h)
+}
+
+// uploadGraph loads the build graph from the marker files of an upload; the build syncs all files when it starts
+func (s *Server) uploadGraph(request BuildRequest) (*monobuild.MonoBuild, error) {
+	dir, err := os.MkdirTemp(filepath.Join(s.uploads.dir, "tmp"), "markers")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	name := cmp.Or(request.MarkerName, monobuild.DefaultMarkerName)
+	for _, f := range request.Workspace.Files {
+		if path.Base(f.Path) != name {
+			continue
+		}
+		content, err := os.ReadFile(s.uploads.blobPath(f.SHA256))
+		if err != nil {
+			return nil, err
+		}
+		target := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(target, content, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return newMonoBuild(dir, request)
+}
+
+// putBlob stores the content of one file of an upload workspace
+func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
+	hash := r.PathValue("sha256")
+	if !validHash(hash) {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
+			map[string]FieldError{"sha256": {hash, "must be 64 lowercase hex digits"}})
+		return
+	}
+	created, err := s.uploads.put(hash, r.Body)
+	switch {
+	case errors.Is(err, errHashMismatch):
+		writeProblem(w, r, http.StatusUnprocessableEntity, "HASH_MISMATCH", "the content does not match the hash in the path; did the file change?", nil)
+	case err != nil:
+		s.log.Errorf("blob %s: %v", hash, err)
+		writeProblem(w, r, http.StatusInternalServerError, "STORAGE_FAILED", "the daemon could not store the blob", nil)
+	case created:
+		w.WriteHeader(http.StatusCreated)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 const (
