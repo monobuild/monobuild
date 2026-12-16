@@ -56,7 +56,7 @@ func NewRemoteClient(baseURL, token string, roots *x509.CertPool) (*Client, erro
 		return nil, fmt.Errorf("remote daemon address %q: must be an https URL", baseURL)
 	}
 	if token == "" {
-		return nil, errors.New("a remote daemon needs a token (MONOBUILD_DAEMON_TOKEN or daemon-token in the config file)")
+		return nil, errors.New("a remote daemon needs a token: set MONOBUILD_CLI_DAEMON_TOKEN")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}

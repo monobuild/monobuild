@@ -15,7 +15,6 @@ package methods
 
 import (
 	"fmt"
-	"github.com/spf13/viper"
 	"os"
 )
 
@@ -25,8 +24,9 @@ var (
 	date          = "n/a"
 )
 
-func PrintHeader() {
-	if !viper.GetBool("quiet") {
+// PrintHeader prints the name and the version unless quiet is set
+func PrintHeader(quiet bool) {
+	if !quiet {
 		fmt.Fprintln(os.Stdout, "monobuild")
 		fmt.Fprintf(os.Stdout, "%s ( %s ) build on %s\n", versionNumber, commit, date)
 	}

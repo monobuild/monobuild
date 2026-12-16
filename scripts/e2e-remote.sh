@@ -88,7 +88,7 @@ api() { curl -s --cacert "$S/R/cert.pem" -H "Authorization: Bearer $1" "${@:2}";
 web() { curl -s --cacert "$S/R/cert.pem" -b "$S/jar" -c "$S/jar" "$@"; }
 sockget() { curl -s --unix-socket "$1" "http://d$2"; }
 
-MONOBUILD_DAEMON_TOKEN=$BT "$MB" -q --daemon "${R[@]}" >"$S/r1.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$BT "$MB" --quiet --daemon "${R[@]}" >"$S/r1.out" 2>&1
 check "R: remote build succeeds" $?
 grep -q 'uploading 2 files' "$S/r1.out"
 check "R: both files uploaded the first time" $?
@@ -100,13 +100,13 @@ grep -qx 'dist/' "$S/r1.out" && grep -q 'not uploaded: hosts (a link to /etc/hos
 check "R: link inside uploaded, link outside skipped" $?
 [ ! -e "$S/repo/dist" ]
 check "R: build ran in the daemon copy, the client dir has no dist" $?
-MONOBUILD_DAEMON_TOKEN=$BT "$MB" -q --daemon "${R[@]}" >"$S/r2.out" 2>&1 && ! grep -q uploading "$S/r2.out"
+MONOBUILD_CLI_DAEMON_TOKEN=$BT "$MB" --quiet --daemon "${R[@]}" >"$S/r2.out" 2>&1 && ! grep -q uploading "$S/r2.out"
 check "R: second run uploads nothing" $?
 RID=$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 [ "$(sockget "$RSOCK" "/v1/builds/$RID" | jq -r .client)" = builder ]
 check "R: client name recorded" $?
 
-"$MB" -q --daemon --daemon-address "$SOCK" >"$S/l1.out" 2>&1
+"$MB" --quiet --daemon --daemon-address "$SOCK" >"$S/l1.out" 2>&1
 check "L: socket build succeeds" $?
 grep -qx 'key=' "$S/l1.out"
 check "L: no secret configured, DEPLOY_KEY is empty" $?
@@ -114,15 +114,15 @@ LID=$(sockget "$SOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
 [ "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$RSOCK" "http://d/v1/builds/$LID")" = 404 ]
 check "histories are separate (L build unknown on R)" $?
 
-MONOBUILD_DAEMON_TOKEN=$RT "$MB" -q --daemon "${R[@]}" >"$S/r3.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$RT "$MB" --quiet --daemon "${R[@]}" >"$S/r3.out" 2>&1
 [ $? -ne 0 ] && grep -q 'role build' "$S/r3.out"
 check "R: reader cannot build (403 FORBIDDEN)" $?
-MONOBUILD_DAEMON_TOKEN=$RT "$MB" artifact get "$RID" "${R[@]}" --output "$S/got" >/dev/null 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=$RT "$MB" artifact get "$RID" "${R[@]}" --output "$S/got" >/dev/null 2>&1
 grep -qx built "$S/got/dist/app.txt"
 check "R: reader downloads the artifact" $?
 [ -f "$S/R/bucket/$RID/dist/app.txt" ]
 check "R: artifact is in the configured file:// bucket" $?
-MONOBUILD_DAEMON_TOKEN=wrong "$MB" artifact get "$RID" "${R[@]}" --output "$S/got2" >"$S/r4.out" 2>&1
+MONOBUILD_CLI_DAEMON_TOKEN=wrong "$MB" artifact get "$RID" "${R[@]}" --output "$S/got2" >"$S/r4.out" 2>&1
 [ $? -ne 0 ] && grep -qi token "$S/r4.out"
 check "R: wrong token refused" $?
 code=$(api "$BT" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \

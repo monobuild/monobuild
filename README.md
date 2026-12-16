@@ -69,11 +69,10 @@ A valid sample:
 
 ### Customization
 
-On the root level there are the following commandline parameters possible:
+`monobuild help` (or `-h`) lists the commands and flags. A flag can be written as `-flag` or `--flag`, before or after the command. These flags change the build:
 
 |Parameter|Description|
 |---|---|
-|--config|Set an alternative config file|
 |--daemon|Send the build to the daemon instead of running it here|
 |--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon|
 |--daemon-ca|PEM file of the certificate authority of a remote daemon (default: the system roots)|
@@ -85,7 +84,7 @@ On the root level there are the following commandline parameters possible:
 |--no-parallelism|disable parallel execution of steps|
 |--quiet|Do not show header (version info and name)|
 
-Each parameter can also be set with an environment variable with the prefix `MONOBUILD_`, for example `MONOBUILD_LIMIT=main`.
+Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon commands, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. There is no config file for the CLI.
 
 ### Sample layout
 
@@ -139,7 +138,7 @@ Step-by-step guides for the web UI on macOS and Linux, only on this machine or o
 
 `monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. If a new build arrives for a directory while an older build with the same options (`--limit`, `--marker`, `--no-parallelism`) still waits, the daemon drops the older build (status `superseded`) and builds only the newer one; a build that already runs always completes. A `monobuild --daemon` that waited for the dropped build tells you so, shows the output of the newer build and exits with its result. Set `queue.runAll: true` to run every queued build. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
 
-The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
+The configuration is read from `--daemon-config`, `MONOBUILD_SERVER_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
 
     socket: ~/.cache/monobuild/monobuild.sock   # default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock
     maxBuilds: 1                                # builds that run at the same time
@@ -217,7 +216,7 @@ Artifacts belong to the history: they are removed together with the build after 
 
 #### Remote clients
 
-With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_DAEMON_TOKEN` or as `daemon-token` in the config file (`~/.monobuild.yaml`, which must then have mode 0600). For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
+With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_CLI_DAEMON_TOKEN`. For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
 
 Over the remote listener the daemon does not build directories on its own machine (`localPath`): the client uploads its workspace. The client lists the files (in a git repository the files that git does not ignore, else all files except `.git` and `.jj`), and sends their SHA-256 hashes with the build; then it uploads only the files that the daemon does not have yet. The client keeps the hashes in `<user cache dir>/monobuild/hashes` and hashes a file again only when its size, modification time, mode or inode changed; a file changed less than 2 seconds before is always hashed again. A tool that changes a file but keeps its size and modification time (for example `touch -r`) makes the client send the old hash; delete the cache directory in that case. A symbolic link is uploaded as a link when its target is relative and stays inside the workspace: `..` only at the start of the target and not more often than the folder of the link is deep (`sub/up -> ../a.txt`), and no other uploaded file or link is below a link. These rules make sure that a link cannot point outside, also through other links (with `b -> .`, a target `b/../x` would be the parent folder). The client names the links that it does not upload, for example `/etc/hosts` or `../other-repo`, and other special files; the daemon checks the same rules again. A marker file must not be a link. To leave out more files, put a `.monobuildignore` file into the workspace or any folder below it (gitignore syntax; a rule applies to its folder and the folders below, as in git). It also leaves out files that git tracks, for example large test data. The client lets git read the rules, so a `.monobuildignore` needs git, also outside a git repository; files in folders above the workspace do not count. The daemon keeps one directory per token name and client directory, so the files that builds make (for example dependencies or caches) stay for the next build; files that you delete on the client are deleted there too. The daemon removes a directory that no build used for `uploads.days` days (default 30), and file contents that no directory uses.
 
@@ -280,8 +279,7 @@ Not developed yet:
 
 ## Built With
 
-* [Cobra](https://github.com/spf13/cobra) - A Commander for modern Go CLI interactions
-* [Viper](https://github.com/spf13/viper) - Go configuration with fangs
+* [reuse/flag](https://pkg.go.dev/go.livingit.de/reuse/flag) - flags with environment variables and verbs, close to the flag package of the standard library
 
 ## Contributing
 

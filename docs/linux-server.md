@@ -137,12 +137,12 @@ The log (JSON, one record per line) must have the records `"msg":"listening"` wi
 On the client, keep the token out of the command line, which other users can see:
 
 ```sh
-export MONOBUILD_DAEMON_TOKEN=mbt_...
+export MONOBUILD_CLI_DAEMON_TOKEN=mbt_...
 cd ~/src/my-repo
 monobuild --daemon --daemon-address https://build.example.com:7780 --daemon-ca ~/server-cert.pem
 ```
 
-Leave out `--daemon-ca` if the certificate is from a CA that the client trusts. You can also put `daemon-token` into `~/.monobuild.yaml`; the file must then have mode 0600.
+Leave out `--daemon-ca` if the certificate is from a CA that the client trusts.
 
 The client uploads only the files that the server does not have yet. Leave files out with a `.monobuildignore` file (gitignore syntax).
 

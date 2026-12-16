@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monobuild/monobuild/daemon"
-	"github.com/spf13/viper"
 )
 
 func TestGetArtifacts(t *testing.T) {
@@ -48,19 +47,18 @@ func TestGetArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	viper.Set("daemon-address", cfg.Socket)
-	t.Cleanup(func() { viper.Set("daemon-address", "") })
+	o := Options{DaemonAddress: cfg.Socket}
 	out := t.TempDir()
-	if err := GetArtifacts(build.ID, out, false); err != nil {
+	if err := GetArtifacts(o, build.ID, out, false); err != nil {
 		t.Fatal(err)
 	}
 	if content, err := os.ReadFile(filepath.Join(out, "out", "r.txt")); err != nil || string(content) != "result\n" {
 		t.Fatalf("got %q, %v", content, err)
 	}
-	if err := GetArtifacts(build.ID, out, false); err == nil || !strings.Contains(err.Error(), "--force") {
+	if err := GetArtifacts(o, build.ID, out, false); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("an existing file must not be overwritten: %v", err)
 	}
-	if err := GetArtifacts(build.ID, out, true); err != nil {
+	if err := GetArtifacts(o, build.ID, out, true); err != nil {
 		t.Fatal(err)
 	}
 }

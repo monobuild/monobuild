@@ -12,8 +12,8 @@ import (
 )
 
 // GetArtifacts downloads all artifacts of a build into dir; it keeps their paths and overwrites a file only with force
-func GetArtifacts(id, dir string, force bool) error {
-	client, _, err := daemonClient()
+func GetArtifacts(o Options, id, dir string, force bool) error {
+	client, _, err := daemonClient(o)
 	if err != nil {
 		return err
 	}

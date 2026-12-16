@@ -12,12 +12,11 @@ import (
 	"syscall"
 
 	"github.com/monobuild/monobuild/daemon"
-	"github.com/spf13/viper"
 )
 
 // runInDaemon sends the build for dir to the daemon and shows its output; the first SIGINT or SIGTERM cancels the build
-func runInDaemon(dir string) error {
-	client, address, err := daemonClient()
+func runInDaemon(dir string, o Options) error {
+	client, address, err := daemonClient(o)
 	if err != nil {
 		return err
 	}
@@ -55,15 +54,15 @@ func runInDaemon(dir string) error {
 
 	return client.Run(ctx, daemon.BuildRequest{
 		Workspace:          workspace,
-		Limit:              viper.GetString("limit"),
-		DisableParallelism: viper.GetBool("no-parallelism"),
-		MarkerName:         viper.GetString("marker"),
+		Limit:              o.Limit,
+		DisableParallelism: o.NoParallelism,
+		MarkerName:         o.Marker,
 	}, os.Stdout, os.Stderr)
 }
 
-// daemonClient returns a client for daemon-address: a socket path or the https URL of a remote daemon
-func daemonClient() (*daemon.Client, string, error) {
-	address := viper.GetString("daemon-address")
+// daemonClient returns a client for o.DaemonAddress: a socket path or the https URL of a remote daemon
+func daemonClient(o Options) (*daemon.Client, string, error) {
+	address := o.DaemonAddress
 	if address == "" {
 		socket, err := daemon.DefaultSocket()
 		return daemon.NewClient(socket), socket, err
@@ -71,13 +70,8 @@ func daemonClient() (*daemon.Client, string, error) {
 	if !strings.Contains(address, "://") {
 		return daemon.NewClient(address), address, nil
 	}
-	if viper.InConfig("daemon-token") && os.Getenv("MONOBUILD_DAEMON_TOKEN") == "" {
-		if err := checkTokenFile(viper.ConfigFileUsed()); err != nil {
-			return nil, address, err
-		}
-	}
 	var roots *x509.CertPool
-	if ca := viper.GetString("daemon-ca"); ca != "" {
+	if ca := o.DaemonCA; ca != "" {
 		pem, err := os.ReadFile(ca)
 		if err != nil {
 			return nil, address, err
@@ -87,20 +81,8 @@ func daemonClient() (*daemon.Client, string, error) {
 			return nil, address, fmt.Errorf("%s: no PEM certificate", ca)
 		}
 	}
-	client, err := daemon.NewRemoteClient(address, viper.GetString("daemon-token"), roots)
+	client, err := daemon.NewRemoteClient(address, o.DaemonToken, roots)
 	return client, address, err
-}
-
-// checkTokenFile refuses a config file with a token that other users can read
-func checkTokenFile(path string) error {
-	stat, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if stat.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s contains daemon-token but other users can read it: run chmod 600 %s", path, path)
-	}
-	return nil
 }
 
 // compatible reports whether two versions have the same major number; a version without a number, such as develop, matches all
