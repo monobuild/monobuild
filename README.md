@@ -22,6 +22,18 @@ You can run the tests by calling `go test ./...`
 
 `make e2e` (`scripts/e2e-remote.sh`) builds the binary and starts two daemons on this machine: one with the socket and the local web UI, one with the TLS remote listener, tokens with roles, secrets and artifacts. It checks uploads, masking, roles, artifacts and both web UIs, and removes everything at the end. It needs `openssl`, `curl` and `jq`, and the ports 7791 and 7792 (change them with `MONOBUILD_E2E_WEB` and `MONOBUILD_E2E_REMOTE`).
 
+`make run-daemon` (`scripts/tailnet-daemon.sh`) builds the binary and runs a test daemon in the foreground: the web UI on your tailnet with the OpenID Connect login (`web.tailscale` with `auth: oidc`), and builds over a socket in a temporary folder that it prints. It needs mise, Go, a tailnet with HTTPS certificates, and an app at your OpenID Connect provider with the redirect URI `https://<hostname>.<tailnet>.ts.net/auth/callback`. Put the settings into `.mise.local.toml` (ignored by git); `make run-daemon` reads them with `mise exec`:
+
+    [env]
+    MONOBUILD_TEST_OIDC_ISSUER = "https://auth.example.ts.net"
+    MONOBUILD_TEST_OIDC_CLIENT_ID = ""       # the client ID that the provider generated for the app
+    MONOBUILD_TEST_OIDC_CLIENT_SECRET = ""
+    MONOBUILD_TEST_OIDC_GROUP = "monobuild"  # "" lets each user of the provider in
+    MONOBUILD_TEST_TS_HOSTNAME = "monobuild-test"
+    MONOBUILD_TEST_TS_AUTHKEY = ""           # tskey-auth-...; only for the first start
+
+Run `mise trust` one time for the file, and give it mode 0600, because it holds secrets. The daemon keeps its Tailscale node, the history and the uploads in `.data/tailnet-test` (ignored), so later starts need no auth key. Ctrl+C stops the daemon and removes the socket folder. To start again from zero, delete `.data/tailnet-test` and remove the node in the Tailscale admin console; otherwise the new node gets another name and the redirect URI no longer matches.
+
 ## Deployment
 
 You can download the binary from the releases page or use the deb package to install it on a Debian system.
