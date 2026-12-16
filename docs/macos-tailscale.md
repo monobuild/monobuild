@@ -47,7 +47,7 @@ The key is only needed for the first start. After that, the node uses its state.
 
 ## 4. Configure the login
 
-Replace `~/Library/Application Support/monobuild/daemon.yaml` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional. `logLevel: info` is necessary: without it, the log does not show the Tailscale login URL and the start lines.
+Replace `~/Library/Application Support/monobuild/daemon.yaml` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional. `logLevel: info` adds the start lines to the log, for example `web UI on the tailnet at ...`; the Tailscale login URL is a warning and shows also without it.
 
 ### Variant A: owner
 

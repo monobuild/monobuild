@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -54,6 +56,19 @@ func (t *tailscaleOwner) protect(s *Server, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// tailscaleLog returns the UserLogf of the node: the login URL is a warning, so that the default log level shows
+// it; tsnet repeats it every few seconds until the node is logged in. The other messages are information.
+func tailscaleLog(log logrus.FieldLogger) func(format string, args ...any) {
+	return func(format string, args ...any) {
+		msg := "tailscale: " + strings.TrimSpace(fmt.Sprintf(format, args...))
+		if strings.Contains(format, "go to: %s") { // tsnet: "To start this tsnet server, restart with TS_AUTHKEY set, or go to: %s"
+			log.Warn(msg + " (or set web.tailscale.authKeyFile)")
+			return
+		}
+		log.Info(msg)
+	}
 }
 
 // owner returns the user who owns the node and the login name of that user
@@ -91,9 +106,7 @@ func (s *Server) listenTailscale(ctx context.Context) (*http.Server, net.Listene
 		Hostname: cfg.Hostname,
 		Dir:      cfg.Dir,
 		AuthKey:  authKey,
-		UserLogf: func(format string, args ...any) {
-			s.log.Info("tailscale: " + strings.TrimSpace(fmt.Sprintf(format, args...)))
-		},
+		UserLogf: tailscaleLog(s.log),
 	}
 	fail := func(err error) (*http.Server, net.Listener, error) {
 		_ = ts.Close()

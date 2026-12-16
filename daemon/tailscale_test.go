@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -115,5 +118,22 @@ func TestTailscaleProtect(t *testing.T) {
 		if rec.Code != c.want {
 			t.Errorf("%s: %d, want %d", name, rec.Code, c.want)
 		}
+	}
+}
+
+func TestTailscaleLog(t *testing.T) {
+	logger, hook := logtest.NewNullLogger()
+	logf := tailscaleLog(logger)
+	logf("To start this tsnet server, restart with TS_AUTHKEY set, or go to: %s", "https://login.example/a/123")
+	logf("tsnet running state path %s", "/state")
+	entries := hook.AllEntries()
+	if len(entries) != 2 {
+		t.Fatalf("%d entries", len(entries))
+	}
+	if entries[0].Level != logrus.WarnLevel || !strings.Contains(entries[0].Message, "https://login.example/a/123") || !strings.Contains(entries[0].Message, "authKeyFile") {
+		t.Errorf("login URL: %v %q", entries[0].Level, entries[0].Message)
+	}
+	if entries[1].Level != logrus.InfoLevel || entries[1].Message != "tailscale: tsnet running state path /state" {
+		t.Errorf("other message: %v %q", entries[1].Level, entries[1].Message)
 	}
 }
