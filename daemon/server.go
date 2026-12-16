@@ -439,7 +439,7 @@ func (s *Server) syncUpload(b *build) (*monobuild.MonoBuild, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sync of the uploaded workspace: %w", err)
 	}
-	return newMonoBuild(dir, b.info.BuildRequest)
+	return s.newMonoBuild(dir, b.info.BuildRequest)
 }
 
 // leaveQueue removes b from the queue of its workspace; it returns false if a newer build superseded b
@@ -553,11 +553,13 @@ func (s *Server) prepare(b *build, secrets []string) func(context.Context, *mono
 	}
 }
 
-// newMonoBuild loads the markers of the workspace and calculates the stages
-func newMonoBuild(path string, request BuildRequest) (*monobuild.MonoBuild, error) {
+// newMonoBuild loads the markers of the workspace and calculates the stages for the labels of this host
+func (s *Server) newMonoBuild(path string, request BuildRequest) (*monobuild.MonoBuild, error) {
 	mb := monobuild.NewMonoBuild(path)
 	mb.MarkerName = cmp.Or(request.MarkerName, monobuild.DefaultMarkerName)
 	mb.DisableParallelism = request.DisableParallelism
+	mb.Labels = monobuild.HostLabels(s.cfg.Labels...)
+	mb.SkipUnmet = request.SkipUnmet
 	if err := mb.LoadConfigurations(); err != nil {
 		return nil, err
 	}

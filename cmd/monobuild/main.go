@@ -68,6 +68,8 @@ func run() error {
 	flag.StringVar(&o.Limit, "limit", "", "build only this build configuration and its dependencies")
 	flag.BoolVar(&o.NoMise, "no-mise", false, "do not install mise tools or add the mise environment")
 	flag.StringVar(&o.MisePath, "mise-path", "", "path of the mise binary (default: mise from PATH if installed)")
+	labels := flag.StringSlice("labels", nil, "labels of this host for a local build, comma separated; os:<GOOS> and arch:<GOARCH> are always there")
+	flag.BoolVar(&o.SkipUnmet, "skip-unmet", false, "skip build configurations whose required labels the host lacks, and their dependents; default: an error before the build starts")
 	flag.BoolVar(&o.Daemon, "daemon", false, "send the build to the daemon instead of running it here")
 	flag.StringVar(&o.DaemonAddress, "daemon-address", "", "socket of the daemon or https URL of a remote daemon (default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock)")
 	flag.StringVar(&o.DaemonCA, "daemon-ca", "", "PEM file of the certificate authority of a remote daemon (default: the system roots)")
@@ -82,6 +84,11 @@ func run() error {
 	}
 	flag.Parse()
 	o.DaemonToken = os.Getenv("MONOBUILD_CLI_DAEMON_TOKEN") // not a flag: other users can see command lines
+	for _, label := range labels() {                        // "a, b" and "a,,b" work too
+		if label = strings.TrimSpace(label); label != "" {
+			o.Labels = append(o.Labels, label)
+		}
+	}
 
 	if err := methods.ConfigureLogging(*logLevel); err != nil {
 		return err

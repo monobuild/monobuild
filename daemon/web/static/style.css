@@ -96,7 +96,7 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
 .status-failed { --status: var(--danger); }
 .status-running { --status: var(--accent); }
 .status-queued, .status-pending { --status: var(--warning); }
-.status-cancelled, .status-superseded, .status-skipped, .status-notRun { --status: var(--text-muted); }
+.status-cancelled, .status-superseded, .status-skipped, .status-unmet, .status-notRun { --status: var(--text-muted); }
 [data-mode="dark"] .status-succeeded { --status: oklch(0.75 0.15 150); }
 [data-mode="dark"] .status-failed { --status: oklch(0.72 0.17 25); }
 [data-mode="dark"] .status-queued, [data-mode="dark"] .status-pending { --status: oklch(0.8 0.14 75); }
@@ -138,8 +138,8 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
 }
 .node .node-label { font-size: var(--text-sm); font-weight: var(--weight-semibold); fill: var(--text-primary); }
 .node .node-status { font: var(--text-xs) var(--font-mono); fill: var(--status, var(--text-muted)); }
-.node.status-skipped rect, .node.status-notRun rect { stroke-dasharray: 5 4; }
-.node.status-skipped .node-label, .node.status-notRun .node-label { fill: var(--text-muted); }
+.node.status-skipped rect, .node.status-unmet rect, .node.status-notRun rect { stroke-dasharray: 5 4; }
+.node.status-skipped .node-label, .node.status-unmet .node-label, .node.status-notRun .node-label { fill: var(--text-muted); }
 .node.status-running rect { stroke-width: 2.5; }
 .node:hover rect { stroke-width: 3; }
 .node.selected rect { stroke-width: 3; fill: var(--accent-soft); }

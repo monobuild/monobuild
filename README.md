@@ -55,6 +55,7 @@ A marker file is JSON and contains a build configuration with the following fiel
 |`label`|true|Label is the name of the build configuration|
 |`dependencies`|false|A list of dependencies to other build configurations|
 |`parallel`|false|Build configuration may be run in parallel with other build configurations|
+|`requires`|false|Labels that the host must all have, for example `["os:darwin", "xcode"]` (see [Requirements](#requirements))|
 |`artifacts`|false|Glob patterns of files that the daemon keeps after the configuration succeeds, relative to the directory of the marker (see [Artifacts](#artifacts))|
 
 A valid sample (`monobuild init` writes one like it):
@@ -74,6 +75,8 @@ Markers were YAML before. `monobuild migrate` converts all YAML markers below th
 |Parameter|Description|
 |---|---|
 |--daemon|Send the build to the daemon instead of running it here|
+|--labels|Labels of this host for a local build, comma separated; `os:<GOOS>` and `arch:<GOARCH>` are always there|
+|--skip-unmet|Skip the build configurations whose required labels the host lacks, and their dependents; default: an error before the build starts|
 |--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon|
 |--daemon-ca|PEM file of the certificate authority of a remote daemon (default: the system roots)|
 |--limit|Build only this build configuration and its dependencies|
@@ -104,6 +107,14 @@ Let's add another `.MONOBUILD` in another directory:
 
 This will be added to the first stage (no dependency) and executed in parallel as both configurations allow for parallel execution.
 
+### Requirements
+
+Some build configurations can run only on some hosts: Go builds almost everywhere, an iOS app only on a Mac with Xcode. A marker names what it needs in `requires`, a list of labels; the configuration runs only on a host that has all of them.
+
+A host has the labels `os:<GOOS>` and `arch:<GOARCH>` (for example `os:darwin` and `arch:arm64`), plus its own labels: `--labels` (or `MONOBUILD_CLI_LABELS`) for a local build, `labels` in the daemon configuration for the daemon. `monobuild daemon status` shows the labels of the daemon. A label is free text, for example `xcode`, `xcode-16`, `gpu` or `signing`. Tools that mise installs, such as Go or Node, are no requirement: mise installs them on each host.
+
+Before the first command runs, monobuild checks each configuration. A configuration with a missing label cannot run, and neither can the configurations that depend on it. By default the build stops before it starts, with a list of these configurations and their missing labels. With `--skip-unmet` the other configurations run, and monobuild names each skipped one (`monobuild: app-ios skipped: missing labels xcode`); the web UI shows them with the status `unmet`. `--limit` works as before: limited to configurations that can run, there is no error. For a remote daemon the client checks the labels of the daemon before it uploads the workspace. It reads the local markers for that, also markers that `.monobuildignore` leaves out of the upload; leave such a marker out with `--limit`.
+
 ### mise
 
 If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory of each build configuration before the commands:
@@ -129,6 +140,9 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
       "maxBuilds": 1,
       "allowedRoots": [
         "~/src"
+      ],
+      "labels": [
+        "xcode"
       ],
       "environment": {
         "PATH": "/usr/local/bin:/usr/bin:/bin"
@@ -207,6 +221,7 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`socket`|`~/.cache/monobuild/monobuild.sock`|default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock|
 |`maxBuilds`|`1`|builds that run at the same time|
 |`allowedRoots`|`["~/src"]`|directories that can contain workspaces; default: home directory|
+|`labels`|`["xcode"]`|labels of this host in addition to `os:<GOOS>` and `arch:<GOARCH>`; a marker requires them with `requires` (see [Requirements](#requirements))|
 |`environment`|`{"PATH": "/usr/local/bin:/usr/bin:/bin"}`|added to the environment of each build|
 |`timeout`|`30m`|stops a build after this time; default: no limit|
 |`logLevel`|`info`|debug, info, warn or error; default: info; the log is JSON on stderr|
@@ -287,7 +302,7 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them (see [Planned enhancements](#planned-enhancements)).
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon`. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon` (with `labels`, the labels of the daemon host). A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 
@@ -324,6 +339,7 @@ See the monobuild utility for an example how to consume this library.
 
 Not developed yet:
 
+- **Builds across several hosts.** One build would send each configuration to a daemon whose labels match its `requires`, for example the Go parts to Linux and the iOS app to a Mac. Choosing the daemon is the easy part; the outputs of a configuration must reach the hosts of the configurations that depend on it. The artifact storage could carry them. Open decisions: how a client knows the daemons, scheduling and retries when a host is busy or fails, and caching between hosts. The `requires` field and the labels stay as they are.
 - **Build containers.** The daemon would run the commands of a build in a container, so that builds are isolated from the daemon machine and from each other, and the disk space and memory of a build can be limited. Open decisions: the container runtime (Docker or Podman, rootless), where the image comes from (daemon configuration or marker), which folders are mounted (the workspace, caches), and whether a build has network access.
 
 ## History

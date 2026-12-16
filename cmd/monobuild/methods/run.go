@@ -2,6 +2,7 @@ package methods
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -44,8 +45,31 @@ func Run(o Options) error {
 	if err := cfg.LoadConfigurations(); err != nil {
 		return err
 	}
+	cfg.Labels = monobuild.HostLabels(o.Labels...)
+	cfg.SkipUnmet = o.SkipUnmet
 	if err := cfg.Setup(o.Limit); err != nil {
-		return err
+		return unmetHint(err)
 	}
+	printUnmet(cfg)
 	return cfg.Run()
+}
+
+// unmetHint adds the flag that skips unmet configurations to their error
+func unmetHint(err error) error {
+	var unmet *monobuild.UnmetError
+	if errors.As(err, &unmet) {
+		return fmt.Errorf("%w; -skip-unmet skips them", err)
+	}
+	return err
+}
+
+// printUnmet names the configurations that Setup skipped because the host lacks a required label
+func printUnmet(mb *monobuild.MonoBuild) {
+	for _, stage := range mb.Stages() {
+		for _, c := range stage.Configurations {
+			if reason := c.Unmet(); reason != "" {
+				fmt.Fprintf(os.Stderr, "monobuild: %s skipped: %s\n", c.Label, reason)
+			}
+		}
+	}
 }

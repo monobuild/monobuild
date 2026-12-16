@@ -44,6 +44,9 @@ type (
 		DisableParallelism bool   // DisableParallelism can be used to run build independently of markers
 		MarkerName         string // MarkerName is the name of the file with the build configuration
 
+		Labels    []string // Labels are the labels of this host; NewMonoBuild sets HostLabels()
+		SkipUnmet bool     // SkipUnmet skips the configurations whose requirements this host does not meet, instead of an error in Setup
+
 		Stdin  io.Reader // Stdin is the input of the commands; nil means os.Stdin; use an *os.File (os.DevNull for no input): all commands share it
 		Stdout io.Writer // Stdout receives the output of the commands; nil means os.Stdout; parallel configurations write at the same time
 		Stderr io.Writer // Stderr receives the errors of the commands; nil means os.Stderr; parallel configurations write at the same time
@@ -67,6 +70,7 @@ func NewMonoBuild(baseDir string) *MonoBuild {
 		baseDirectory:  baseDir,
 		configurations: make(map[string]*BuildConfiguration),
 		MarkerName:     DefaultMarkerName,
+		Labels:         HostLabels(),
 	}
 }
 
@@ -126,6 +130,9 @@ func (c *MonoBuild) Setup(limitTo string) error {
 	}
 	if limitTo != "" {
 		c.enable(limitTo)
+	}
+	if err := c.checkRequirements(); err != nil {
+		return err
 	}
 
 	c.ready = true
@@ -227,6 +234,9 @@ func (c *MonoBuild) AddBuildConfiguration(configuration *BuildConfiguration) err
 
 	if configuration.Label == "" {
 		return errors.New("build configuration has no label")
+	}
+	if slices.ContainsFunc(configuration.Requires, func(label string) bool { return strings.TrimSpace(label) != label || label == "" }) {
+		return fmt.Errorf("build configuration %q: a required label is empty or has spaces around it", configuration.Label)
 	}
 	if _, ok := c.configurations[configuration.Label]; ok {
 		return fmt.Errorf("label %q is not unique", configuration.Label)

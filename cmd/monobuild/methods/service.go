@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/monobuild/monobuild/daemon"
 	"github.com/monobuild/monobuild/service"
@@ -61,5 +62,6 @@ func ServiceStatus(configPath string) error {
 	}
 	fmt.Printf("daemon: version %s, web UI %s, remote clients %s, tailnet web UI %s\n",
 		info.Version, cmp.Or(info.WebURL, "off"), cmp.Or(info.RemoteURL, "off"), cmp.Or(info.TailscaleURL, "off"))
+	fmt.Println("labels:", strings.Join(info.Labels, ", "))
 	return err
 }

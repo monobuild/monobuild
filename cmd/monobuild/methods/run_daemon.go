@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/daemon"
 )
 
@@ -34,6 +35,9 @@ func runInDaemon(dir string, o Options) error {
 
 	workspace := daemon.Workspace{Type: daemon.WorkspaceLocalPath, Path: dir}
 	if strings.Contains(address, "://") { // a remote daemon cannot read this directory
+		if err := checkLabels(dir, o, info.Labels); err != nil {
+			return fmt.Errorf("daemon at %s: %w", address, err)
+		}
 		cacheFile, err := daemon.DefaultHashCache(dir)
 		if err != nil {
 			cacheFile = "" // without a cache directory every file is hashed
@@ -57,6 +61,7 @@ func runInDaemon(dir string, o Options) error {
 		Limit:              o.Limit,
 		DisableParallelism: o.NoParallelism,
 		MarkerName:         o.Marker,
+		SkipUnmet:          o.SkipUnmet,
 	}, os.Stdout, os.Stderr)
 }
 
@@ -95,4 +100,22 @@ func compatible(a, b string) bool {
 	_, errA := strconv.Atoi(ma)
 	_, errB := strconv.Atoi(mb)
 	return errA != nil || errB != nil || ma == mb
+}
+
+// checkLabels refuses a build that the daemon would refuse for unmet requirements, before the upload.
+// shortcut: it reads the local markers, also those that .monobuildignore leaves out of the upload; leave such a marker out with --limit.
+func checkLabels(dir string, o Options, labels []string) error {
+	if labels == nil { // an older daemon reports no labels and checks no requirements
+		return nil
+	}
+	mb := monobuild.NewMonoBuild(dir)
+	mb.MarkerName, mb.Labels, mb.SkipUnmet = o.Marker, labels, o.SkipUnmet
+	if err := mb.LoadConfigurations(); err != nil {
+		return nil // the daemon reports invalid markers
+	}
+	var unmet *monobuild.UnmetError
+	if err := mb.Setup(o.Limit); errors.As(err, &unmet) {
+		return unmetHint(err)
+	}
+	return nil
 }

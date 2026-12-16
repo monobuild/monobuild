@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,6 +38,7 @@ type Config struct {
 	Socket         string            `json:"socket"`         // Socket is the path of the Unix socket; default DefaultSocket
 	MaxBuilds      int               `json:"maxBuilds"`      // MaxBuilds is the number of builds that run at the same time; default 1
 	AllowedRoots   []string          `json:"allowedRoots"`   // AllowedRoots are the directories that can contain workspaces; default the home directory
+	Labels         []string          `json:"labels"`         // Labels are added to os:<GOOS> and arch:<GOARCH>; a marker requires labels with its requires field
 	Environment    map[string]string `json:"environment"`    // Environment is added to the environment of each build
 	Timeout        time.Duration     `json:"timeout"`        // Timeout stops a build after this time; 0 means no limit
 	LogLevel       slog.Level        `json:"logLevel"`       // LogLevel is the log level of the daemon: debug, info (default), warn or error
@@ -234,6 +236,9 @@ func (cfg *Config) setDefaults() error {
 		if !isLoopback(host) {
 			return fmt.Errorf("web.listen %q: only localhost addresses; for other machines use remote.listen, which serves the web UI with a login", cfg.Web.Listen)
 		}
+	}
+	if slices.ContainsFunc(cfg.Labels, func(label string) bool { return label == "" || strings.TrimSpace(label) != label }) {
+		return errors.New("labels: a label is empty or has spaces around it")
 	}
 	if err := cfg.Remote.check(); err != nil {
 		return fmt.Errorf("remote: %w", err)

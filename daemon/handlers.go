@@ -52,7 +52,7 @@ func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	tailscaleURL := s.tailscaleURL // set later: the Tailscale listener starts in the background
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, TailscaleURL: tailscaleURL})
+	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, TailscaleURL: tailscaleURL, Labels: monobuild.HostLabels(s.cfg.Labels...)})
 }
 
 // maxRequestBytes limits the JSON of a new build; the file list of an upload workspace is the large part.
@@ -100,7 +100,7 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		request.Workspace.Path = path
-		mb, err = newMonoBuild(path, request)
+		mb, err = s.newMonoBuild(path, request)
 	case WorkspaceUpload:
 		if missing := s.uploads.missing(request.Workspace.Files); len(missing) > 0 {
 			writeJSON(w, http.StatusConflict, "application/problem+json", Problem{
@@ -112,6 +112,11 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 		}
 		mb, err = s.uploadGraph(request)
 		files, request.Workspace.Files = request.Workspace.Files, nil
+	}
+	var unmet *monobuild.UnmetError
+	if errors.As(err, &unmet) {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "UNMET_REQUIREMENTS", err.Error()+"; set skipUnmet to skip them", nil)
+		return
 	}
 	if err != nil {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "INVALID_BUILD", err.Error(), nil)
@@ -202,7 +207,7 @@ func (s *Server) uploadGraph(request BuildRequest) (*monobuild.MonoBuild, error)
 			return nil, err
 		}
 	}
-	return newMonoBuild(dir, request)
+	return s.newMonoBuild(dir, request)
 }
 
 // putBlob stores the content of one file of an upload workspace

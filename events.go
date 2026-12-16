@@ -21,6 +21,7 @@ const (
 	EventConfigurationStarted                   // a build configuration starts
 	EventConfigurationFinished                  // a build configuration is done; Err is set if it failed
 	EventConfigurationSkipped                   // a build configuration is skipped because of the limit
+	EventConfigurationUnmet                     // a build configuration is skipped because the host lacks a required label; Err is the reason
 )
 
 // Event reports the progress of a build
@@ -28,7 +29,7 @@ type Event struct {
 	Type          EventType
 	Stage         string // Stage is the label of the stage
 	Configuration string // Configuration is the label of the build configuration; empty for stage events
-	Err           error  // Err is the result of a finished build configuration
+	Err           error  // Err is the result of a finished build configuration, or the reason of an unmet one
 }
 
 // emit sends an event to OnEvent if it is set

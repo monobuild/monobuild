@@ -16,6 +16,7 @@ package monobuild
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,9 +34,11 @@ type BuildConfiguration struct {
 	Dependencies []string          `json:"dependencies"` // A list of dependencies to other build configurations
 	Parallel     bool              `json:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
 	Artifacts    []string          `json:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
+	Requires     []string          `json:"requires"`     // Requires are labels that the host must all have, for example os:darwin or xcode
 
 	directory string `json:"-"` // directory is used to store the directory of the build configuration
 	skip      bool   `json:"-"` // skip is a flag to skip configuration based on the limit flag
+	unmet     string `json:"-"` // unmet is why the configuration cannot run on this host; empty if it can
 }
 
 // The String method is used to print values passed as an operand
@@ -60,6 +63,11 @@ func (configuration *BuildConfiguration) Skipped() bool {
 	return configuration.skip
 }
 
+// Unmet returns why the configuration cannot run on this host, for example "missing labels xcode"; empty if it can
+func (configuration *BuildConfiguration) Unmet() string {
+	return configuration.unmet
+}
+
 // run executes the commands of a configuration and stops at the first error
 func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) (err error) {
 	log := stage.Log.With("method", "run")
@@ -69,6 +77,12 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 	if configuration.skip {
 		log.Info("configuration will be skipped", "configuration", configuration.String())
 		event.Type = EventConfigurationSkipped
+		build.emit(event)
+		return nil
+	}
+	if configuration.unmet != "" {
+		log.Info("configuration cannot run on this host", "configuration", configuration.String(), "reason", configuration.unmet)
+		event.Type, event.Err = EventConfigurationUnmet, errors.New(configuration.unmet)
 		build.emit(event)
 		return nil
 	}

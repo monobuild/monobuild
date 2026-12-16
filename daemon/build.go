@@ -104,10 +104,13 @@ func stagesOf(stages []*monobuild.Stage) []Stage {
 		stage := Stage{Label: s.Label, Configurations: make([]Configuration, 0, len(s.Configurations))}
 		for _, c := range s.Configurations {
 			status := ConfigurationPending
-			if c.Skipped() {
+			switch {
+			case c.Skipped():
 				status = ConfigurationSkipped
+			case c.Unmet() != "":
+				status = ConfigurationUnmet
 			}
-			stage.Configurations = append(stage.Configurations, Configuration{Label: c.Label, Dependencies: c.Dependencies, Parallel: c.Parallel, Status: status})
+			stage.Configurations = append(stage.Configurations, Configuration{Label: c.Label, Dependencies: c.Dependencies, Parallel: c.Parallel, Status: status, Error: c.Unmet()})
 		}
 		result = append(result, stage)
 	}
@@ -341,6 +344,7 @@ func (b *build) onEvent(e monobuild.Event) {
 		monobuild.EventConfigurationStarted:  EventConfigurationStarted,
 		monobuild.EventConfigurationFinished: EventConfigurationFinished,
 		monobuild.EventConfigurationSkipped:  EventConfigurationSkipped,
+		monobuild.EventConfigurationUnmet:    EventConfigurationUnmet,
 	}
 	event := Event{Type: types[e.Type], Stage: e.Stage, Configuration: e.Configuration}
 	if e.Err != nil {
@@ -362,6 +366,8 @@ func (b *build) onEvent(e monobuild.Event) {
 			}
 		case monobuild.EventConfigurationSkipped:
 			c.Status = ConfigurationSkipped
+		case monobuild.EventConfigurationUnmet:
+			c.Status, c.Error = ConfigurationUnmet, event.Error
 		}
 	})
 }

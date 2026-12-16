@@ -173,6 +173,8 @@ func (c *Client) follow(id string, stdout, stderr io.Writer) (string, error) {
 			}
 			_, err := io.WriteString(w, e.Data)
 			return err
+		case EventConfigurationUnmet:
+			fmt.Fprintf(stderr, "monobuild: %s skipped: %s\n", e.Configuration, e.Error)
 		case EventQueued:
 			if e.WaitingFor != "" {
 				fmt.Fprintf(stderr, "monobuild: waiting for build %s in the same directory\n", e.WaitingFor)

@@ -61,6 +61,7 @@ type BuildRequest struct {
 	Limit              string    `json:"limit,omitempty"`              // Limit builds only this build configuration and its dependencies
 	DisableParallelism bool      `json:"disableParallelism,omitempty"` // DisableParallelism runs all configurations one after the other
 	MarkerName         string    `json:"markerName,omitempty"`         // MarkerName is the name of the marker files; default .MONOBUILD
+	SkipUnmet          bool      `json:"skipUnmet,omitempty"`          // SkipUnmet skips configurations whose required labels the daemon lacks; default: the build is refused
 }
 
 // Status is the state of a build
@@ -110,6 +111,7 @@ const (
 	ConfigurationSucceeded ConfigurationStatus = "succeeded"
 	ConfigurationFailed    ConfigurationStatus = "failed"
 	ConfigurationSkipped   ConfigurationStatus = "skipped" // excluded by the limit
+	ConfigurationUnmet     ConfigurationStatus = "unmet"   // the daemon lacks a required label (skipUnmet); error is the reason
 	ConfigurationNotRun    ConfigurationStatus = "notRun"  // the build ended before the configuration started
 )
 
@@ -139,8 +141,9 @@ const (
 	EventConfigurationStarted  = "configurationStarted"
 	EventConfigurationFinished = "configurationFinished"
 	EventConfigurationSkipped  = "configurationSkipped"
-	EventOutput                = "output"          // Stream is stdout or stderr, Data the text, Configuration the source
-	EventOutputTruncated       = "outputTruncated" // the configuration reached the output limit; later output is dropped
+	EventConfigurationUnmet    = "configurationUnmet" // error is the reason
+	EventOutput                = "output"             // Stream is stdout or stderr, Data the text, Configuration the source
+	EventOutputTruncated       = "outputTruncated"    // the configuration reached the output limit; later output is dropped
 	EventFinished              = "finished"
 )
 
@@ -166,6 +169,8 @@ type Info struct {
 	RemoteURL string `json:"remoteURL,omitempty"`
 	// TailscaleURL is the web UI on the tailnet; omitted if it is off
 	TailscaleURL string `json:"tailscaleURL,omitempty"`
+	// Labels are the labels of the daemon host; a configuration runs only if the host has all labels in its requires field
+	Labels []string `json:"labels"`
 }
 
 // Problem is an RFC 9457 error response

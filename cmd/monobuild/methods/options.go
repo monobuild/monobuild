@@ -12,4 +12,6 @@ type Options struct {
 	DaemonAddress string // socket path or https URL of a remote daemon
 	DaemonCA      string
 	DaemonToken   string
+	Labels        []string // Labels are added to os:<GOOS> and arch:<GOARCH> for a local build
+	SkipUnmet     bool
 }
