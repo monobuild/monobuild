@@ -123,8 +123,7 @@ func daemonClient(o Options) (*daemon.Client, string, error) {
 	return client, address, err
 }
 
-// checkLabels refuses a build that the daemon would refuse for unmet requirements, before the upload.
-// shortcut: it reads the local markers, also those that .monobuildignore leaves out of the upload; leave such a marker out with --limit.
+// checkLabels refuses a build that the daemon would refuse for unmet requirements, before the upload
 func checkLabels(dir string, o Options, labels []string) error {
 	if labels == nil { // an older daemon reports no labels and checks no requirements
 		return nil

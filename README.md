@@ -44,7 +44,9 @@ You can download the binary from the releases page or use the deb package to ins
 
 ### How does monobuild work
 
-monobuild scans the current directory and all subdirectories for a marker file (default name: .MONOBUILD). Each marker can have a dependency on another marker. Based on the dependencies so called stages are calculated and executed.
+monobuild scans the current directory and all subdirectories for a marker file (default name: .MONOBUILD). Each marker can have a dependency on another marker.
+
+A `.monobuildignore` file (gitignore syntax, in any folder) leaves folders out of the search, for example samples or test data: `/samples/` in the root ignores the folder `samples` there, `fixtures/` ignores each folder `fixtures` below the ignore file. The same files leave files out of an upload to a remote daemon. Only `.monobuildignore` counts here, not `.gitignore`. With a `.monobuildignore`, monobuild needs git, also outside a git repository. Based on the dependencies so called stages are calculated and executed.
 
 ### What is in a marker file
 
@@ -116,7 +118,7 @@ Some build configurations can run only on some hosts: Go builds almost everywher
 
 A host has the labels `os:<GOOS>` and `arch:<GOARCH>` (for example `os:darwin` and `arch:arm64`), plus its own labels: `--labels` (or `MONOBUILD_CLI_LABELS`) for a local build, `labels` in the daemon configuration for the daemon. `monobuild status` shows the labels of the daemon. A label is free text, for example `xcode`, `xcode-16`, `gpu` or `signing`. Tools that mise installs, such as Go or Node, are no requirement: mise installs them on each host.
 
-Before the first command runs, monobuild checks each configuration. A configuration with a missing label cannot run, and neither can the configurations that depend on it. By default the build stops before it starts, with a list of these configurations and their missing labels. With `--skip-unmet` the other configurations run, and monobuild names each skipped one (`monobuild: app-ios skipped: missing labels xcode`); the web UI shows them with the status `unmet`. `--limit` works as before: limited to configurations that can run, there is no error. For a remote daemon the client checks the labels of the daemon before it uploads the workspace. It reads the local markers for that, also markers that `.monobuildignore` leaves out of the upload; leave such a marker out with `--limit`.
+Before the first command runs, monobuild checks each configuration. A configuration with a missing label cannot run, and neither can the configurations that depend on it. By default the build stops before it starts, with a list of these configurations and their missing labels. With `--skip-unmet` the other configurations run, and monobuild names each skipped one (`monobuild: app-ios skipped: missing labels xcode`); the web UI shows them with the status `unmet`. `--limit` works as before: limited to configurations that can run, there is no error. For a remote daemon the client checks the labels of the daemon before it uploads the workspace. It reads the local markers for that, without those that `.monobuildignore` leaves out.
 
 ### Watch
 

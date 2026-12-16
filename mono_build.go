@@ -24,9 +24,12 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/monobuild/monobuild/internal/ignore"
 )
 
 // DefaultMarkerName is the name of the file with the build configuration if not set otherwise
@@ -74,21 +77,33 @@ func NewMonoBuild(baseDir string) *MonoBuild {
 	}
 }
 
-// walk iterates through sub directories looking for marker
+// walk iterates through sub directories looking for marker files; it leaves out those that .monobuildignore files match
 func (c *MonoBuild) walk() error {
 	if c.MarkerName == "" {
 		return errors.New("marker name is empty")
 	}
 	log := c.log.With("method", "walk")
-	return filepath.WalkDir(c.baseDirectory, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
+	var paths []string // paths are the markers and the ignore files, relative to the base directory, with slashes
+	err := filepath.WalkDir(c.baseDirectory, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || (d.IsDir() || d.Name() != c.MarkerName && d.Name() != ignore.File) {
 			return err
 		}
-		marker := filepath.Join(path, c.MarkerName)
-		content, err := os.ReadFile(marker)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		rel, err := filepath.Rel(c.baseDirectory, path)
+		paths = append(paths, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if paths, err = ignore.Filter(c.baseDirectory, paths); err != nil {
+		return err
+	}
+	for _, rel := range paths {
+		if path.Base(rel) != c.MarkerName {
+			continue
 		}
+		marker := filepath.Join(c.baseDirectory, filepath.FromSlash(rel))
+		content, err := os.ReadFile(marker)
 		if err != nil {
 			return err
 		}
@@ -100,12 +115,12 @@ func (c *MonoBuild) walk() error {
 			}
 			return fmt.Errorf("%s: %w", marker, err)
 		}
-		bc.SetDirectory(path)
+		bc.SetDirectory(filepath.Dir(marker))
 		if err := c.AddBuildConfiguration(&bc); err != nil {
 			return fmt.Errorf("%s: %w", marker, err)
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // Setup calculates the stages with assigned build configurations
