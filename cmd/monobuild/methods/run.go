@@ -1,9 +1,13 @@
 package methods
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 
 	"github.com/monobuild/monobuild"
+	"github.com/monobuild/monobuild/mise"
+	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 )
 
@@ -19,6 +23,19 @@ func Run() error {
 	cfg := monobuild.NewMonoBuild(dir)
 	cfg.DisableParallelism = viper.GetBool("no-parallelism")
 	cfg.MarkerName = viper.GetString("marker")
+	if !viper.GetBool("no-mise") {
+		misePath := viper.GetString("mise-path")
+		tools, err := mise.New(misePath)
+		switch {
+		case err == nil:
+			tools.Stderr = os.Stderr
+			cfg.Prepare = tools.Prepare
+		case misePath == "" && errors.Is(err, exec.ErrNotFound):
+			logrus.Debug("mise is not installed, tools are not installed")
+		default:
+			return err
+		}
+	}
 
 	if err := cfg.LoadConfigurations(); err != nil {
 		return err

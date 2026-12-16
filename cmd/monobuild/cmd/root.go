@@ -60,8 +60,10 @@ func init() {
 	flags.StringP("log-level", "l", "warn", "Set log level to trace, debug, info, warn or error (invalid values fall back to warn)")
 	flags.StringP("marker", "m", monobuild.DefaultMarkerName, "name of marker file")
 	flags.StringP("limit", "o", "", "build only this build configuration and its dependencies")
+	flags.Bool("no-mise", false, "do not install mise tools or add the mise environment")
+	flags.String("mise-path", "", "path of the mise binary (default: mise from PATH if installed)")
 
-	for _, name := range []string{"no-parallelism", "quiet", "log-level", "marker", "limit"} {
+	for _, name := range []string{"no-parallelism", "quiet", "log-level", "marker", "limit", "no-mise", "mise-path"} {
 		if err := viper.BindPFlag(name, flags.Lookup(name)); err != nil {
 			panic(err)
 		}

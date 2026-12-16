@@ -62,6 +62,8 @@ On the root level there are the following commandline parameters possible:
 |--limit|Build only this build configuration and its dependencies|
 |--log-level|Set log level to trace, debug, info, warn or error; invalid values fall back to warn (default "warn")|
 |--marker|name of marker file (default ".MONOBUILD")|
+|--mise-path|path of the mise binary (default: mise from PATH if installed)|
+|--no-mise|do not install mise tools or add the mise environment|
 |--no-parallelism|disable parallel execution of steps|
 |--quiet|Do not show header (version info and name)|
 
@@ -100,6 +102,16 @@ Let's add another `.MONOBUILD` in another directory:
     parallel: true
 
 This will be added to the first stage (no dependency) and executed in parallel as both configurations allow for parallel execution.
+
+### mise
+
+If [mise](https://mise.jdx.dev) is installed, monobuild runs it in the directory of each build configuration before the commands:
+
+1. `mise env` checks that the mise config is trusted. An untrusted config stops the build; run `mise trust` in that directory.
+2. `mise install` installs the tools.
+3. The commands get the environment from `mise env`. Variables in the marker replace mise variables with the same name.
+
+mise also applies its global config. Use `--no-mise` to turn this off.
 
 ### Parallelism
 
