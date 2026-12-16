@@ -51,6 +51,9 @@ func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, RoleBuild, "create builds") {
+		return
+	}
 	var request BuildRequest
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -182,6 +185,9 @@ func (s *Server) uploadGraph(request BuildRequest) (*monobuild.MonoBuild, error)
 
 // putBlob stores the content of one file of an upload workspace
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, RoleBuild, "upload content") {
+		return
+	}
 	hash := r.PathValue("sha256")
 	if !validHash(hash) {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
@@ -313,6 +319,11 @@ func (s *Server) cancelBuild(w http.ResponseWriter, r *http.Request) {
 	b := s.lookup(w, r)
 	if b == nil {
 		return
+	}
+	if name, _ := clientName(r.Context()); b.info.Client != name || !s.can(r, RoleBuild) { // b.info.Client never changes
+		if !s.allow(w, r, RoleAdmin, "cancel the builds of other clients") {
+			return
+		}
 	}
 	if b.done() {
 		writeProblem(w, r, http.StatusConflict, "BUILD_FINISHED", "the build is already finished", nil)

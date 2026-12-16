@@ -75,6 +75,7 @@ type RemoteConfig struct {
 // TokenConfig is one client token; the daemon keeps only its hash
 type TokenConfig struct {
 	Name   string `yaml:"name"`   // Name identifies the client in logs and builds
+	Role   string `yaml:"role"`   // Role is read, build or admin; default build
 	SHA256 string `yaml:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild daemon token prints it
 }
 
@@ -264,6 +265,9 @@ func (r *RemoteConfig) check() error {
 		names[token.Name] = true
 		if b, err := hex.DecodeString(token.SHA256); err != nil || len(b) != sha256.Size {
 			return fmt.Errorf("tokens[%d]: sha256 must be 64 hex digits", i)
+		}
+		if roleRank(cmp.Or(token.Role, RoleBuild)) == 0 {
+			return fmt.Errorf("tokens[%d]: role must be %s, %s or %s", i, RoleRead, RoleBuild, RoleAdmin)
 		}
 	}
 	return nil

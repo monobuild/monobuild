@@ -29,5 +29,5 @@ func RunDaemon(configPath string) error {
 func PrintToken(name string) {
 	token, hash := daemon.NewToken()
 	fmt.Printf("token (give it to the client as MONOBUILD_DAEMON_TOKEN; it is not shown again):\n  %s\n\n", token)
-	fmt.Printf("entry for remote.tokens in the daemon configuration:\n  - name: %s\n    sha256: %s\n", strconv.Quote(name), hash)
+	fmt.Printf("entry for remote.tokens in the daemon configuration (role: read, build or admin):\n  - name: %s\n    role: build\n    sha256: %s\n", strconv.Quote(name), hash)
 }

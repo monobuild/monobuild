@@ -51,6 +51,7 @@ type Server struct {
 	remoteURL string
 	uploads   *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
 	tokens    map[string]string // tokens maps token hashes to names; set with the remote listener
+	roles     map[string]string // roles maps token names to roles; set with the remote listener
 	sessions  *sessions         // sessions are the web UI logins on the remote listener
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown

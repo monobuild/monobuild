@@ -14,6 +14,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -38,6 +39,41 @@ func NewToken() (token, hash string) {
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// The roles of a token; each role can do what the roles before it can
+const (
+	RoleRead  = "read"  // read builds, events and the web UI
+	RoleBuild = "build" // also create builds, upload content and cancel its own builds
+	RoleAdmin = "admin" // also cancel the builds of other clients
+)
+
+// roleRank orders the roles; 0 means an unknown role
+func roleRank(role string) int {
+	switch role {
+	case RoleRead:
+		return 1
+	case RoleBuild:
+		return 2
+	case RoleAdmin:
+		return 3
+	}
+	return 0
+}
+
+// can reports whether the request may do what role allows; requests over the socket may do everything
+func (s *Server) can(r *http.Request, role string) bool {
+	name, remote := clientName(r.Context())
+	return !remote || roleRank(s.roles[name]) >= roleRank(role)
+}
+
+// allow writes 403 and returns false if the request may not do what role allows
+func (s *Server) allow(w http.ResponseWriter, r *http.Request, role, action string) bool {
+	if s.can(r, role) {
+		return true
+	}
+	writeProblem(w, r, http.StatusForbidden, "FORBIDDEN", "only a token with the role "+role+" or higher can "+action, nil)
+	return false
 }
 
 type clientKey struct{}
@@ -83,8 +119,10 @@ func (s *Server) listenRemote() (*http.Server, net.Listener, error) {
 // remoteRoutes serves the API with bearer tokens and the web UI with a login
 func (s *Server) remoteRoutes() http.Handler {
 	s.tokens = make(map[string]string, len(s.cfg.Remote.Tokens))
+	s.roles = make(map[string]string, len(s.cfg.Remote.Tokens))
 	for _, token := range s.cfg.Remote.Tokens {
 		s.tokens[strings.ToLower(token.SHA256)] = token.Name
+		s.roles[token.Name] = cmp.Or(token.Role, RoleBuild)
 	}
 	s.sessions = newSessions()
 	web := s.webMux()
