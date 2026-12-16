@@ -48,6 +48,14 @@ type Config struct {
 	Queue          QueueConfig       `yaml:"queue"`
 	Remote         RemoteConfig      `yaml:"remote"`
 	Uploads        UploadsConfig     `yaml:"uploads"`
+	Secrets        []SecretsConfig   `yaml:"secrets"`
+}
+
+// SecretsConfig adds the variables of an env file to the builds of one workspace and masks their values in the output
+type SecretsConfig struct {
+	Client string `yaml:"client"` // Client is the token name; empty for builds over the socket
+	Path   string `yaml:"path"`   // Path is the workspace path: on this machine for the socket, on the client for uploads
+	File   string `yaml:"file"`   // File has KEY=VALUE lines and must have mode 0600; read at each build start
 }
 
 // UploadsConfig configures the storage of uploaded workspaces
@@ -211,6 +219,12 @@ func (cfg *Config) setDefaults() error {
 	cfg.Socket = expandHome(cfg.Socket, home)
 	cfg.History.Directory = expandHome(cfg.History.Directory, home)
 	cfg.Uploads.Directory = expandHome(cfg.Uploads.Directory, home)
+	for i, secrets := range cfg.Secrets {
+		if secrets.Path == "" || secrets.File == "" {
+			return fmt.Errorf("secrets[%d]: path and file must be set", i)
+		}
+		cfg.Secrets[i].File = expandHome(secrets.File, home)
+	}
 	if len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = []string{home}
 	}

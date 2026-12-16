@@ -334,7 +334,13 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 		return streamWriter{b, c.Label, "stdout"}, streamWriter{b, c.Label, "stderr"}
 	}
 	mb.OnEvent = b.onEvent
-	mb.Prepare = s.prepare(b)
+	secretEnv, secretValues, err := s.secretsFor(b)
+	if err != nil {
+		b.finish(err)
+		return
+	}
+	b.setSecrets(secretValues)
+	mb.Prepare = s.prepare(b, secretEnv)
 	b.finish(mb.RunContext(ctx))
 }
 
@@ -448,7 +454,8 @@ func send(ctx context.Context, ch chan struct{}) error {
 }
 
 // prepare returns the Prepare hook of a build: CI=true, the configured environment, then mise
-func (s *Server) prepare(b *build) func(context.Context, *monobuild.BuildConfiguration, []string) ([]string, error) {
+// prepare returns the Prepare hook: CI=true, the configured environment, the secrets, then mise
+func (s *Server) prepare(b *build, secrets []string) func(context.Context, *monobuild.BuildConfiguration, []string) ([]string, error) {
 	extra := []string{"CI=true"}
 	for k, v := range s.cfg.Environment {
 		extra = append(extra, k+"="+v)
@@ -461,6 +468,7 @@ func (s *Server) prepare(b *build) func(context.Context, *monobuild.BuildConfigu
 		}
 		extra = append(extra, "MISE_TRUSTED_CONFIG_PATHS="+dir)
 	}
+	extra = append(extra, secrets...) // after the environment: later entries win
 	var tools *mise.Tools
 	if s.useMise {
 		tools, _ = mise.New(s.cfg.Mise.Path) // Serve checked that mise exists

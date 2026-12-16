@@ -146,6 +146,10 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
     uploads:
       directory: ""                             # default: <user cache dir>/monobuild/uploads
       days: 30                                  # remove an uploaded workspace that no build used for this many days
+    secrets:                                    # variables for the builds of one workspace; values are masked in the output
+      - client: "laptop"                        # token name; leave it out for builds over the socket
+        path: /Users/me/dev/app                 # workspace: on the client for uploads, on this machine for the socket
+        file: ~/.config/monobuild/app.env       # KEY=VALUE lines, # comments; mode 0600; read at each build start
     remote:
       listen: ":7780"                           # TLS address for clients on other machines; default: off
       tlsCert: ~/.config/monobuild/cert.pem     # certificate chain (PEM)
@@ -160,6 +164,10 @@ The web UI shows running and queued builds, the history, and for each build the 
 
 - `web.listen`: plain HTTP on a localhost address, without login, for the user of this machine. Other addresses are refused, and the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
 - `remote.listen`: the remote listener also serves the web UI, over TLS. You log in with a token from `remote.tokens`; the session lasts 12 hours, or until you log out or the daemon restarts. The session cookie is `Secure`, `HttpOnly` and `SameSite=Strict`, and the daemon refuses cross-origin form posts.
+
+#### Secrets
+
+`secrets` gives the builds of one workspace the variables of an env file, after `environment`, so a secret wins over a value with the same name. The file has `KEY=VALUE` lines; the value is everything after the first `=`, without quotes or expansion. The daemon refuses a file that other users can read, and reads it again at each build start, so a change needs no restart. Before output is stored or sent, the daemon replaces each value with `***`. It masks complete lines and holds back an unfinished line until its newline or the end of the build step, so a value is masked also when a program writes it in two parts. Limits: a line longer than 64 KiB is emitted without waiting, so a value across that point is not masked; values in another form (for example base64) are not masked; every value is masked everywhere, so a short value such as `1` hides that text in all output of the workspace.
 
 #### Remote clients
 

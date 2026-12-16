@@ -14,12 +14,16 @@
 package daemon
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,13 +41,15 @@ type build struct {
 	mu           sync.Mutex
 	info         Build
 	events       []Event
-	changed      chan struct{}    // changed is closed and replaced when an event is added
-	outputBytes  map[string]int64 // outputBytes counts the output per configuration; above maxOutput means truncated
-	eventLog     *os.File         // eventLog receives the events; nil without history
-	storeFailed  bool             // storeFailed is set after the first store error, which is logged
-	supersededBy string           // supersededBy is the id of the newer build that replaced this queued build
-	files        []File           // files are the files of an upload workspace; the build resource omits them
-	seq          uint64           // seq is the creation order; set by Server.start before the build runs
+	changed      chan struct{}        // changed is closed and replaced when an event is added
+	outputBytes  map[string]int64     // outputBytes counts the output per configuration; above maxOutput means truncated
+	eventLog     *os.File             // eventLog receives the events; nil without history
+	storeFailed  bool                 // storeFailed is set after the first store error, which is logged
+	supersededBy string               // supersededBy is the id of the newer build that replaced this queued build
+	masker       *strings.Replacer    // masker hides secret values in the output; nil without secrets
+	pending      map[[2]string][]byte // pending are unfinished lines per configuration and stream, kept back for masking
+	files        []File               // files are the files of an upload workspace; the build resource omits them
+	seq          uint64               // seq is the creation order; set by Server.start before the build runs
 }
 
 func newBuild(ctx context.Context, request BuildRequest, client string, stages []Stage, maxOutput int64, st *store) *build {
@@ -178,9 +184,49 @@ func (b *build) appendLocked(event Event) {
 }
 
 // output adds command output of a configuration up to the output limit
+// setSecrets hides the values in all later output
+func (b *build) setSecrets(values []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.masker = newMasker(values)
+	b.pending = make(map[[2]string][]byte)
+}
+
+// output adds output of a configuration; with secrets it masks complete lines and keeps an unfinished line back,
+// because a value can be split across two writes
 func (b *build) output(configuration, stream string, p []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.masker == nil {
+		b.emitLocked(configuration, stream, p)
+		return
+	}
+	key := [2]string{configuration, stream}
+	data := append(b.pending[key], p...)
+	end := bytes.LastIndexByte(data, '\n') + 1
+	if len(data)-end > maxPendingLine { // shortcut: a value across this cut is not masked; such long lines are rare
+		end = len(data)
+	}
+	b.pending[key] = slices.Clone(data[end:])
+	if end > 0 {
+		b.emitLocked(configuration, stream, []byte(b.masker.Replace(string(data[:end]))))
+	}
+}
+
+// flushOutput emits the unfinished lines of a configuration, or of all configurations if it is empty
+func (b *build) flushOutput(configuration string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	byName := func(x, y [2]string) int { return cmp.Or(strings.Compare(x[0], y[0]), strings.Compare(x[1], y[1])) }
+	for _, key := range slices.SortedFunc(maps.Keys(b.pending), byName) {
+		if data := b.pending[key]; len(data) > 0 && (configuration == "" || key[0] == configuration) {
+			b.emitLocked(key[0], key[1], []byte(b.masker.Replace(string(data))))
+			delete(b.pending, key)
+		}
+	}
+}
+
+func (b *build) emitLocked(configuration, stream string, p []byte) {
 	used := b.outputBytes[configuration]
 	if used > b.maxOutput {
 		return
@@ -235,6 +281,7 @@ func (b *build) supersede(id string) {
 }
 
 func (b *build) finish(err error) {
+	b.flushOutput("")
 	b.mu.Lock()
 	by := b.supersededBy
 	b.mu.Unlock()
@@ -262,6 +309,9 @@ func (b *build) finish(err error) {
 
 // onEvent converts library events to build events
 func (b *build) onEvent(e monobuild.Event) {
+	if e.Type == monobuild.EventConfigurationFinished {
+		b.flushOutput(e.Configuration) // the commands are done; their last line has no newline
+	}
 	types := map[monobuild.EventType]string{
 		monobuild.EventStageStarted:          EventStageStarted,
 		monobuild.EventConfigurationStarted:  EventConfigurationStarted,
