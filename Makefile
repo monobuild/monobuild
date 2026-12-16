@@ -7,6 +7,9 @@ test: ## Run all the tests
 e2e: ## Run the end-to-end check with two real daemons (needs openssl, curl, jq)
 	./scripts/e2e-remote.sh
 
+run-daemon: ## Run the local test daemon: web UI on the tailnet with OIDC (needs .mise.local.toml, data in .data/)
+	mise run daemon-tailnet
+
 cover: test ## Run all the tests and opens the coverage report
 	go tool cover -html=coverage.txt
 
