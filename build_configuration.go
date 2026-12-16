@@ -1,4 +1,4 @@
-// Copyright © 2018 Sascha Andres <sascha.andres@outlook.com>
+// Copyright © 2026 Sascha Andres <monobuild@sascha.livingit.de>
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,8 +14,11 @@
 package monobuild
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -25,14 +28,17 @@ import (
 
 // BuildConfiguration contains information about how to build the software
 type BuildConfiguration struct {
-	Commands     []string          `yaml:"commands"`     // Command is the command to run
-	Environment  map[string]string `yaml:"environment"`  // A list of environment variables to add to the env of the forked process
-	Label        string            `yaml:"label"`        // Label is the name of the build configuration
-	Dependencies []string          `yaml:"dependencies"` // A list of dependencies to other build configurations
-	Parallel     bool              `yaml:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
+	Commands     []string          `json:"commands"`     // Command is the command to run
+	Environment  map[string]string `json:"environment"`  // A list of environment variables to add to the env of the forked process
+	Label        string            `json:"label"`        // Label is the name of the build configuration
+	Dependencies []string          `json:"dependencies"` // A list of dependencies to other build configurations
+	Parallel     bool              `json:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
+	Artifacts    []string          `json:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
+	Requires     []string          `json:"requires"`     // Requires are labels that the host must all have, for example os:darwin or xcode
 
-	directory string `yaml:"-"` // directory is used to store the directory of the build configuration
-	skip      bool   `yaml:"-"` // skip is a flag to skip configuration based on the limit flag
+	directory string `json:"-"` // directory is used to store the directory of the build configuration
+	skip      bool   `json:"-"` // skip is a flag to skip configuration based on the limit flag
+	unmet     string `json:"-"` // unmet is why the configuration cannot run on this host; empty if it can
 }
 
 // The String method is used to print values passed as an operand
@@ -47,27 +53,71 @@ func (configuration *BuildConfiguration) SetDirectory(path string) {
 	configuration.directory = path
 }
 
+// Directory returns the directory of the build configuration; empty means the current directory
+func (configuration *BuildConfiguration) Directory() string {
+	return configuration.directory
+}
+
+// Skipped reports whether Setup excluded the configuration because of the limit
+func (configuration *BuildConfiguration) Skipped() bool {
+	return configuration.skip
+}
+
+// Unmet returns why the configuration cannot run on this host, for example "missing labels xcode"; empty if it can
+func (configuration *BuildConfiguration) Unmet() string {
+	return configuration.unmet
+}
+
 // run executes the commands of a configuration and stops at the first error
-func (configuration *BuildConfiguration) run(stage *Stage) error {
-	log := stage.Log.WithField("method", "run")
+func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) (err error) {
+	log := stage.Log.With("method", "run")
+	build := stage.build
+	event := Event{Stage: stage.Label, Configuration: configuration.Label}
 
 	if configuration.skip {
-		log.Infof("%s will be skipped", configuration)
+		log.Info("configuration will be skipped", "configuration", configuration.String())
+		event.Type = EventConfigurationSkipped
+		build.emit(event)
+		return nil
+	}
+	if configuration.unmet != "" {
+		log.Info("configuration cannot run on this host", "configuration", configuration.String(), "reason", configuration.unmet)
+		event.Type, event.Err = EventConfigurationUnmet, errors.New(configuration.unmet)
+		build.emit(event)
 		return nil
 	}
 
-	env := configuration.environment()
+	event.Type = EventConfigurationStarted
+	build.emit(event)
+	defer func() {
+		event.Type, event.Err = EventConfigurationFinished, err
+		build.emit(event)
+	}()
+
+	base := os.Environ()
+	if build.Prepare != nil {
+		if base, err = build.Prepare(ctx, configuration, base); err != nil {
+			return fmt.Errorf("%s: prepare: %w", configuration, err)
+		}
+	}
+	env := configuration.environment(base)
+	stdin := cmp.Or[io.Reader](build.Stdin, os.Stdin)
+	stdout := cmp.Or[io.Writer](build.Stdout, os.Stdout)
+	stderr := cmp.Or[io.Writer](build.Stderr, os.Stderr)
+	if build.Output != nil {
+		stdout, stderr = build.Output(configuration)
+	}
 	for _, cmd := range configuration.Commands {
-		log.Debugf("about to run %s", cmd)
+		log.Debug("about to run", "command", cmd)
 		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
 		if err != nil {
 			return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
 		}
-		r, err := interp.New(interp.Env(env), interp.StdIO(os.Stdin, os.Stdout, os.Stderr), interp.Dir(configuration.directory))
+		r, err := interp.New(interp.Env(env), interp.StdIO(stdin, stdout, stderr), interp.Dir(configuration.directory))
 		if err != nil {
 			return fmt.Errorf("%s: %w", configuration, err)
 		}
-		if err := r.Run(context.Background(), file); err != nil {
+		if err := r.Run(ctx, file); err != nil {
 			return fmt.Errorf("%s: run %q: %w", configuration, cmd, err)
 		}
 	}

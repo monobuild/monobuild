@@ -72,3 +72,8 @@ dist/
 coverage.txt
 .MONOBUILD
 coverage.*
+
+# local mise settings with secrets (OIDC client secret, Tailscale auth key)
+.mise.local.toml
+# local test data: daemon state, Tailscale node, history
+.data/

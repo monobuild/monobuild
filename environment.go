@@ -1,4 +1,4 @@
-// Copyright © 2018 Sascha Andres <sascha.andres@outlook.com>
+// Copyright © 2026 Sascha Andres <monobuild@sascha.livingit.de>
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,14 +14,14 @@
 package monobuild
 
 import (
-	"os"
+	"slices"
 
 	"mvdan.cc/sh/v3/expand"
 )
 
-// environment returns the host environment plus the configuration's variables; on duplicates the configuration wins
-func (configuration *BuildConfiguration) environment() expand.Environ {
-	env := os.Environ()
+// environment returns base plus the configuration's variables; on duplicates the configuration wins
+func (configuration *BuildConfiguration) environment(base []string) expand.Environ {
+	env := slices.Clip(base) // append must not write into a slice that parallel configurations share
 	for k, v := range configuration.Environment {
 		env = append(env, k+"="+v)
 	}

@@ -1,7 +1,10 @@
----
-
-commands:
-  - make build
-environment:
-  MONOBUILD_VERSION: develop
-label: main
+{
+  "commands": [
+    "echo \"Building mb-cli and monobuild...\""
+  ],
+  "dependencies": [
+    "mb-cli",
+    "monobuild"
+  ],
+  "label": "main"
+}
