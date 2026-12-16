@@ -199,7 +199,7 @@ Risks of the remote listener:
 - A token is the same as a shell on the daemon machine as the daemon user: the build commands run there. Give tokens only to people that you trust with that access, and keep them like an SSH private key.
 - For uploaded workspaces the daemon trusts their mise configuration files automatically, as if you had run `mise trust`. A mise configuration can run commands (for example hooks, tasks and `env._.source`), so this gives no extra protection; it is the same trust as above. On the local socket an untrusted mise configuration still stops the build.
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
-- All builds run as the same user, without isolation between them.
+- All builds run as the same user, without isolation between them (see [Planned enhancements](#planned-enhancements)).
 
 The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace) and `GET /v1/daemon`. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
@@ -233,6 +233,12 @@ A four step process follows:
 See the monobuild utility for an example how to consume this library.
 
 #### AddBuildConfiguration
+
+## Planned enhancements
+
+Not developed yet:
+
+- **Build containers.** The daemon would run the commands of a build in a container, so that builds are isolated from the daemon machine and from each other, and the disk space and memory of a build can be limited. Open decisions: the container runtime (Docker or Podman, rootless), where the image comes from (daemon configuration or marker), which folders are mounted (the workspace, caches), and whether a build has network access.
 
 ## History
 
