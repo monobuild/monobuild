@@ -63,9 +63,10 @@ func init() {
 	flags.Bool("no-mise", false, "do not install mise tools or add the mise environment")
 	flags.String("mise-path", "", "path of the mise binary (default: mise from PATH if installed)")
 	flags.Bool("daemon", false, "send the build to the daemon instead of running it here")
-	flags.String("daemon-address", "", "socket of the daemon (default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock)")
+	flags.String("daemon-address", "", "socket of the daemon or https URL of a remote daemon (default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock); the token of a remote daemon comes from MONOBUILD_DAEMON_TOKEN or daemon-token in the config file")
+	flags.String("daemon-ca", "", "PEM file of the certificate authority of a remote daemon (default: the system roots)")
 
-	for _, name := range []string{"no-parallelism", "quiet", "log-level", "marker", "limit", "no-mise", "mise-path", "daemon", "daemon-address"} {
+	for _, name := range []string{"no-parallelism", "quiet", "log-level", "marker", "limit", "no-mise", "mise-path", "daemon", "daemon-address", "daemon-ca"} {
 		if err := viper.BindPFlag(name, flags.Lookup(name)); err != nil {
 			panic(err)
 		}

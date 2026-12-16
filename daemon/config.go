@@ -17,6 +17,8 @@ package daemon
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +46,21 @@ type Config struct {
 	History        HistoryConfig     `yaml:"history"`
 	Web            WebConfig         `yaml:"web"`
 	Queue          QueueConfig       `yaml:"queue"`
+	Remote         RemoteConfig      `yaml:"remote"`
+}
+
+// RemoteConfig configures the TLS listener for clients on other machines
+type RemoteConfig struct {
+	Listen  string        `yaml:"listen"`  // Listen is the TCP address, for example :7780; empty means off
+	TLSCert string        `yaml:"tlsCert"` // TLSCert is the PEM file of the certificate chain
+	TLSKey  string        `yaml:"tlsKey"`  // TLSKey is the PEM file of the private key
+	Tokens  []TokenConfig `yaml:"tokens"`  // Tokens are the clients that can connect
+}
+
+// TokenConfig is one client token; the daemon keeps only its hash
+type TokenConfig struct {
+	Name   string `yaml:"name"`   // Name identifies the client in logs and builds
+	SHA256 string `yaml:"sha256"` // SHA256 is the hex SHA-256 of the token, as monobuild daemon token prints it
 }
 
 // QueueConfig configures the queue of builds that wait for their workspace or a slot
@@ -146,6 +163,9 @@ func (cfg *Config) setDefaults() error {
 			return fmt.Errorf("web.listen: %w", err)
 		}
 	}
+	if err := cfg.Remote.check(); err != nil {
+		return fmt.Errorf("remote: %w", err)
+	}
 	if cfg.History.Directory == "" {
 		var err error
 		if cfg.History.Directory, err = DefaultHistoryDirectory(); err != nil {
@@ -184,4 +204,28 @@ func expandHome(path, home string) string {
 		return filepath.Join(home, rest)
 	}
 	return path
+}
+
+// check needs TLS and at least one token if the remote listener is on
+func (r *RemoteConfig) check() error {
+	if r.Listen == "" {
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(r.Listen); err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	if r.TLSCert == "" || r.TLSKey == "" || len(r.Tokens) == 0 {
+		return errors.New("listen needs tlsCert, tlsKey and at least one token")
+	}
+	names := make(map[string]bool)
+	for i, token := range r.Tokens {
+		if token.Name == "" || names[token.Name] {
+			return fmt.Errorf("tokens[%d]: the name must be set and unique", i)
+		}
+		names[token.Name] = true
+		if b, err := hex.DecodeString(token.SHA256); err != nil || len(b) != sha256.Size {
+			return fmt.Errorf("tokens[%d]: sha256 must be 64 hex digits", i)
+		}
+	}
+	return nil
 }

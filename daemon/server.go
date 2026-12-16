@@ -47,6 +47,8 @@ type Server struct {
 	useMise bool
 	store   *store // store keeps the history; nil if it is disabled
 	webURL  string // webURL is the address of the web UI; empty if it is off
+	// remoteURL is the address for remote clients; empty if it is off
+	remoteURL string
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines
@@ -128,17 +130,24 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer cancelBuilds()
 	s.ctx = buildCtx
 
-	webSrv, webLn, err := s.listenWeb()
-	if err != nil {
-		_ = ln.Close()
-		return err
+	servers := []*http.Server{{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}}
+	listeners := []net.Listener{ln}
+	for _, open := range []func() (*http.Server, net.Listener, error){s.listenWeb, s.listenRemote} {
+		srv, l, err := open()
+		if err != nil {
+			for _, l := range listeners {
+				_ = l.Close()
+			}
+			return err
+		}
+		if srv != nil {
+			servers, listeners = append(servers, srv), append(listeners, l)
+		}
 	}
 
-	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
-	served := make(chan error, 2)
-	go func() { served <- srv.Serve(ln) }()
-	if webSrv != nil {
-		go func() { served <- webSrv.Serve(webLn) }()
+	served := make(chan error, len(servers))
+	for i, srv := range servers {
+		go func() { served <- srv.Serve(listeners[i]) }()
 	}
 	select {
 	case err := <-served:
@@ -159,11 +168,11 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancelShutdown()
-	var webErr error
-	if webSrv != nil {
-		webErr = webSrv.Shutdown(shutdownCtx)
+	var errs []error
+	for _, srv := range servers {
+		errs = append(errs, srv.Shutdown(shutdownCtx))
 	}
-	return errors.Join(srv.Shutdown(shutdownCtx), webErr)
+	return errors.Join(errs...)
 }
 
 // pruneInterval is how often old builds are deleted from the history

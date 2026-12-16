@@ -60,7 +60,8 @@ On the root level there are the following commandline parameters possible:
 |---|---|
 |--config|Set an alternative config file|
 |--daemon|Send the build to the daemon instead of running it here|
-|--daemon-address|Socket of the daemon (default: the daemon's default socket)|
+|--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon|
+|--daemon-ca|PEM file of the certificate authority of a remote daemon (default: the system roots)|
 |--limit|Build only this build configuration and its dependencies|
 |--log-level|Set log level to trace, debug, info, warn or error; invalid values fall back to warn (default "warn")|
 |--marker|name of marker file (default ".MONOBUILD")|
@@ -142,12 +143,33 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
       listen: 127.0.0.1:7781                    # address of the web UI; default: off
     queue:
       runAll: false                             # true runs every queued build; default: a newer queued build replaces an older one
+    remote:
+      listen: ":7780"                           # TLS address for clients on other machines; default: off
+      tlsCert: ~/.config/monobuild/cert.pem     # certificate chain (PEM)
+      tlsKey: ~/.config/monobuild/key.pem       # private key (PEM)
+      tokens:                                   # from monobuild daemon token <name>
+        - name: "laptop"
+          sha256: 3f1c...                       # the daemon keeps only the hash of the token
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 
 The web UI is off by default. With `web.listen` the daemon serves it on that TCP address; `monobuild daemon status` shows the address. It shows running and queued builds, the history, and for each build the graph of stages and configurations; click a configuration to see its output, live while it runs. The web UI has no authentication yet: on an address other than localhost, everyone who can connect can read the build output, which can contain secrets. On localhost, the daemon accepts only the host names `localhost`, `127.0.0.1` and `::1`.
 
-The API is HTTP/JSON on the socket: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+#### Remote clients
+
+With `remote.listen` the daemon also accepts clients from other machines, over TLS 1.3 with a bearer token. `monobuild daemon token <name>` creates a token and prints the entry for `remote.tokens`; the token itself is shown only one time. On the client, set `--daemon-address https://host:7780` and give the token in `MONOBUILD_DAEMON_TOKEN` or as `daemon-token` in the config file (`~/.monobuild.yaml`, which must then have mode 0600). For a self-signed certificate, give its PEM file with `--daemon-ca`. The token is never a command line flag, because other users can see command lines.
+
+Over the remote listener the daemon does not build directories on its own machine (`localPath`): a remote client must upload its workspace. The upload is not implemented yet, so remote clients can only read builds, follow their events and cancel them.
+
+Risks of the remote listener:
+
+- A token is the same as a shell on the daemon machine as the daemon user: the build commands run there. Give tokens only to people that you trust with that access, and keep them like an SSH private key.
+- For uploaded workspaces the daemon trusts their mise configuration files automatically, as if you had run `mise trust`. A mise configuration can run commands (for example hooks, tasks and `env._.source`), so this gives no extra protection; it is the same trust as above. On the local socket an untrusted mise configuration still stops the build.
+- Each token can read the builds and the output of all other tokens, and cancel their builds. Output can contain secrets.
+- All builds run as the same user, without isolation between them.
+- The web UI has no login yet; do not make it reachable from other machines.
+
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel) and `GET /v1/daemon`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 ### Parallelism
 

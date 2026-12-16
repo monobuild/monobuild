@@ -38,7 +38,7 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL})
+	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL})
 }
 
 func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +51,11 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	if invalid := validate(request); len(invalid) > 0 {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields", invalid)
+		return
+	}
+	if _, remote := clientName(r.Context()); remote && request.Workspace.Type == WorkspaceLocalPath {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "WORKSPACE_TYPE_NOT_ALLOWED",
+			"a remote client cannot build a directory on the daemon machine; it must upload its workspace", nil)
 		return
 	}
 	path, err := filepath.EvalSymlinks(request.Workspace.Path)

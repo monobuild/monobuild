@@ -55,13 +55,10 @@ func ServiceStatus(configPath string) error {
 		return errors.Join(err, cfgErr)
 	}
 	info, infoErr := daemon.NewClient(cfg.Socket).Info(context.Background())
-	switch {
-	case infoErr != nil:
+	if infoErr != nil {
 		fmt.Println("daemon: not reachable at", cfg.Socket)
-	case info.WebURL != "":
-		fmt.Printf("daemon: version %s, web UI %s\n", info.Version, info.WebURL)
-	default:
-		fmt.Printf("daemon: version %s, web UI off\n", info.Version)
+		return err
 	}
+	fmt.Printf("daemon: version %s, web UI %s, remote clients %s\n", info.Version, cmp.Or(info.WebURL, "off"), cmp.Or(info.RemoteURL, "off"))
 	return err
 }

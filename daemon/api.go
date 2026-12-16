@@ -131,6 +131,8 @@ type Event struct {
 type Info struct {
 	Version string `json:"version"`
 	WebURL  string `json:"webURL,omitempty"` // WebURL is the address of the web UI; omitted if it is off
+	// RemoteURL is the address for clients on other machines; omitted if it is off
+	RemoteURL string `json:"remoteURL,omitempty"`
 }
 
 // Problem is an RFC 9457 error response

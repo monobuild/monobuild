@@ -16,21 +16,27 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync/atomic"
 )
 
 // ErrCancelled is the result of a build that was cancelled
 var ErrCancelled = errors.New("build cancelled")
 
-// Client talks to a daemon over its Unix socket
+// Client talks to a daemon over its Unix socket or, with a token, over TLS
 type Client struct {
-	http *http.Client
+	http  *http.Client
+	base  string // base is the URL prefix of the API paths
+	token string // token is the bearer token; empty for the socket
 }
 
 // NewClient returns a client for the daemon socket
@@ -38,7 +44,21 @@ func NewClient(socket string) *Client {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
-	return &Client{http: &http.Client{Transport: transport}}
+	return &Client{http: &http.Client{Transport: transport}, base: "http://monobuild"}
+}
+
+// NewRemoteClient returns a client for a daemon at an https URL; roots nil means the system certificate roots
+func NewRemoteClient(baseURL, token string, roots *x509.CertPool) (*Client, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil, fmt.Errorf("remote daemon address %q: must be an https URL", baseURL)
+	}
+	if token == "" {
+		return nil, errors.New("a remote daemon needs a token (MONOBUILD_DAEMON_TOKEN or daemon-token in the config file)")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}
+	return &Client{http: &http.Client{Transport: transport}, base: strings.TrimSuffix(u.String(), "/"), token: token}, nil
 }
 
 // Info returns the daemon resource
@@ -168,9 +188,12 @@ func (c *Client) send(ctx context.Context, method, path string, body any, want i
 		}
 		reader = bytes.NewReader(content)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://monobuild"+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
 		return nil, err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

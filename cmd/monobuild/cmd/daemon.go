@@ -61,12 +61,23 @@ var statusCmd = &cobra.Command{
 	},
 }
 
+var tokenCmd = &cobra.Command{
+	Use:   "token <name>",
+	Short: "create a token for a remote client",
+	Long: `Create a random token for a remote client. Give the token to the client;
+add the printed entry to remote.tokens in the daemon configuration and restart the daemon.`,
+	Args: cobra.ExactArgs(1),
+	Run: func(cmd *cobra.Command, args []string) {
+		methods.PrintToken(args[0])
+	},
+}
+
 func init() {
 	daemonCmd.PersistentFlags().String("daemon-config", "", "path of the daemon configuration (default <user config dir>/monobuild/daemon.yaml)")
 	if err := viper.BindPFlag("daemon-config", daemonCmd.PersistentFlags().Lookup("daemon-config")); err != nil {
 		panic(err)
 	}
 	installCmd.Flags().String("binary", "", "path of monobuild for the service (default: this binary)")
-	daemonCmd.AddCommand(installCmd, uninstallCmd, statusCmd)
+	daemonCmd.AddCommand(installCmd, uninstallCmd, statusCmd, tokenCmd)
 	rootCmd.AddCommand(daemonCmd)
 }

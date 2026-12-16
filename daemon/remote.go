@@ -1,0 +1,85 @@
+// Copyright © 2026 Sascha Andres <monobuild@sascha.livingit.de>
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package daemon
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// tokenPrefix marks monobuild tokens, so that secret scanners and people can recognize them
+const tokenPrefix = "mbt_"
+
+// NewToken returns a random client token and its hash for the daemon configuration
+func NewToken() (token, hash string) {
+	token = tokenPrefix + rand.Text()
+	return token, HashToken(token)
+}
+
+// HashToken returns the hex SHA-256 of a token; a fast hash is enough because tokens are random, not passwords
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+type clientKey struct{}
+
+// clientName returns the token name of a remote request; ok is false for a request over the socket
+func clientName(ctx context.Context) (name string, ok bool) {
+	name, ok = ctx.Value(clientKey{}).(string)
+	return name, ok
+}
+
+// authenticate lets only requests with a configured bearer token through and stores the token name in the context
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	names := make(map[string]string, len(s.cfg.Remote.Tokens))
+	for _, token := range s.cfg.Remote.Tokens {
+		names[strings.ToLower(token.SHA256)] = token.Name
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		name, known := names[HashToken(token)]
+		if !found || !known {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="monobuild"`)
+			writeProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "a valid bearer token is required", nil)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientKey{}, name)))
+	})
+}
+
+// listenRemote opens the TLS listener for remote clients; it returns nil if it is off
+func (s *Server) listenRemote() (*http.Server, net.Listener, error) {
+	if s.cfg.Remote.Listen == "" {
+		return nil, nil, nil
+	}
+	cert, err := tls.LoadX509KeyPair(s.cfg.Remote.TLSCert, s.cfg.Remote.TLSKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	ln, err := tls.Listen("tcp", s.cfg.Remote.Listen, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
+	if err != nil {
+		return nil, nil, err
+	}
+	s.remoteURL = "https://" + ln.Addr().String()
+	s.log.Infof("remote clients on %s", s.remoteURL)
+	return &http.Server{Handler: s.authenticate(s.routes()), ReadHeaderTimeout: 10 * time.Second}, ln, nil
+}
