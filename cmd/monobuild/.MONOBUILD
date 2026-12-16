@@ -1,0 +1,8 @@
+{
+  "commands": [
+    "mkdir -p ../../.build",
+    "go build -o ../../.build/monobuild main.go"
+  ],
+  "label": "monobuild",
+  "parallel": true
+}

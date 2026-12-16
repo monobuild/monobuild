@@ -1,9 +1,10 @@
 {
   "commands": [
-    "make build"
+    "echo \"Building mb-cli and monobuild...\""
   ],
-  "environment": {
-    "MONOBUILD_VERSION": "develop"
-  },
+  "dependencies": [
+    "mb-cli",
+    "monobuild"
+  ],
   "label": "main"
 }
