@@ -14,16 +14,21 @@
 package monobuild
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
-	p "path"
 	"path/filepath"
+	"slices"
+	"strings"
 
-	"github.com/hashicorp/go-multierror"
-	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v2"
+	"go.yaml.in/yaml/v3"
 )
+
+// DefaultMarkerName is the name of the file with the build configuration if not set otherwise
+const DefaultMarkerName = ".MONOBUILD"
 
 type (
 	// MonoBuild contains all data required to run the program
@@ -45,33 +50,39 @@ func NewMonoBuild(baseDir string) *MonoBuild {
 		log:            logrus.WithField("package", "monobuild"),
 		baseDirectory:  baseDir,
 		configurations: make(map[string]*BuildConfiguration),
+		MarkerName:     DefaultMarkerName,
 	}
 }
 
 // walk iterates through sub directories looking for marker
 func (c *MonoBuild) walk() error {
+	if c.MarkerName == "" {
+		return errors.New("marker name is empty")
+	}
 	log := c.log.WithField("method", "walk")
-	err := filepath.Walk(c.baseDirectory, func(path string, info os.FileInfo, err error) error {
-		if info.IsDir() {
-			marker := p.Join(path, c.MarkerName)
-			if _, err := os.Stat(marker); err == nil {
-				log.Infof("build configuration found at %s", marker)
-				bc, err := c.loadBuildConfiguration(marker)
-				if err != nil {
-					return err
-				}
-				if !bc.configurationIsValid() {
-					return errors.New("build configuration is not valid")
-				}
-				bc.SetDirectory(path)
-				if err := c.AddBuildConfiguration(bc); err != nil {
-					return err
-				}
-			}
+	return filepath.WalkDir(c.baseDirectory, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		marker := filepath.Join(path, c.MarkerName)
+		content, err := os.ReadFile(marker)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		log.Infof("build configuration found at %s", marker)
+		var bc BuildConfiguration
+		if err := yaml.Unmarshal(content, &bc); err != nil {
+			return fmt.Errorf("%s: %w", marker, err)
+		}
+		bc.SetDirectory(path)
+		if err := c.AddBuildConfiguration(&bc); err != nil {
+			return fmt.Errorf("%s: %w", marker, err)
 		}
 		return nil
 	})
-	return err
 }
 
 // Setup calculates the stages with assigned build configurations
@@ -79,47 +90,40 @@ func (c *MonoBuild) Setup(limitTo string) error {
 	log := c.log.WithField("method", "Setup")
 	log.Debugf("setup for %d configurations", len(c.configurations))
 
-	err := c.createStages(c.configurations)
-	if err != nil {
+	c.stages = nil
+	c.ready = false
+	if err := c.createStages(); err != nil {
 		return err
 	}
 
-	if len(limitTo) != 0 {
+	if limitTo != "" {
+		if _, ok := c.configurations[limitTo]; !ok {
+			return fmt.Errorf("unknown build configuration %q", limitTo)
+		}
 		log.Infof("limiting to configuration [%s]", limitTo)
-		for _, stage := range c.stages {
-			for _, config := range stage.Configurations {
-				if config.Label != limitTo {
-					config.skip = true
-				}
-			}
-		}
 	}
-
-	// non recursive way of enabling dependencies
-	run := true
-	for run {
-		change := false
-		for _, v := range c.configurations {
-			if v.skip != true && len(v.Dependencies) > 0 {
-				for _, dependency := range v.Dependencies {
-					config := c.configurations[dependency]
-					if config.skip {
-						config.skip = false
-						change = true
-					}
-				}
-			}
-		}
-		if !change {
-			run = false
-		}
+	for _, cfg := range c.configurations {
+		cfg.skip = limitTo != ""
+	}
+	if limitTo != "" {
+		c.enable(limitTo)
 	}
 
 	c.ready = true
-
 	return nil
 }
 
+// enable marks a configuration and all its dependencies to run; createStages has rejected cycles and unknown labels
+func (c *MonoBuild) enable(label string) {
+	cfg := c.configurations[label]
+	if !cfg.skip {
+		return
+	}
+	cfg.skip = false
+	for _, dependency := range cfg.Dependencies {
+		c.enable(dependency)
+	}
+}
 
 // Run executes the build configurations
 func (c *MonoBuild) Run() error {
@@ -131,23 +135,12 @@ func (c *MonoBuild) Run() error {
 	}
 
 	c.printStageInformation(log)
-	c.executeConfigurations(log)
-
-	return nil
-}
-
-// executeConfigurations starts building all configurations
-func (c *MonoBuild) executeConfigurations(log *logrus.Entry) {
 	for _, stage := range c.stages {
 		if err := stage.Execute(c.DisableParallelism); err != nil {
-			if multiError, ok := err.(*multierror.Error); ok {
-				for _, err := range multiError.Errors {
-					log.Errorf("could not run stage %s: %s", stage, err)
-				}
-			}
-			break
+			return fmt.Errorf("%s: %w", stage.Label, err)
 		}
 	}
+	return nil
 }
 
 // printStageInformation prints out some debug information about stages
@@ -162,108 +155,48 @@ func (c *MonoBuild) printStageInformation(log *logrus.Entry) {
 
 // LoadConfigurations scans the directory tree for build configurations
 func (c *MonoBuild) LoadConfigurations() error {
-	c.log.WithField("method", "run").Debug("Loading configurations from filesystem")
+	c.log.WithField("method", "LoadConfigurations").Debug("Loading configurations from filesystem")
 	return c.walk()
 }
 
-func (c *MonoBuild) loadBuildConfiguration(configurationFile string) (*BuildConfiguration, error) {
-	var bc BuildConfiguration
-
-	content, err := os.ReadFile(configurationFile)
-	if err != nil {
-		return nil, err
-	}
-
-	err = yaml.Unmarshal(content, &bc)
-	if err != nil {
-		return nil, err
-	}
-
-	return &bc, nil
-}
-
-// createStages builds stages from build configurations
-func (c *MonoBuild) createStages(configurations map[string]*BuildConfiguration) error {
-	if len(configurations) == 0 {
-		return nil
-	}
+// createStages builds stages from build configurations; a stage holds configurations whose dependencies are in earlier stages
+func (c *MonoBuild) createStages() error {
 	log := c.log.WithField("method", "createStages")
-	var (
-		stage *Stage
-		err   error
-	)
-	for len(configurations) > 0 {
-		stage, configurations, err = c.createStage(len(c.stages), configurations)
-		if err != nil {
-			for _, cfg := range configurations {
-				log.Warnf("%s could not be added to stage", cfg)
+	pending := slices.Sorted(maps.Keys(c.configurations))
+	done := make(map[string]bool)
+	for len(pending) > 0 {
+		stage := &Stage{Label: fmt.Sprintf("Stage %d", len(c.stages)), Log: c.log}
+		log.Infof("creating `%s`", stage.Label)
+		var rest []string
+		for _, label := range pending {
+			cfg := c.configurations[label]
+			if slices.ContainsFunc(cfg.Dependencies, func(dependency string) bool { return !done[dependency] }) {
+				rest = append(rest, label)
+				continue
 			}
-			return err
+			stage.Configurations = append(stage.Configurations, cfg)
 		}
-		stage.Log = c.log
+		if len(stage.Configurations) == 0 {
+			return fmt.Errorf("unknown or circular dependencies in: %s", strings.Join(rest, ", "))
+		}
+		for _, cfg := range stage.Configurations {
+			done[cfg.Label] = true
+		}
 		c.stages = append(c.stages, stage)
+		pending = rest
 	}
 	return nil
 }
 
-// createStage builds a new stage from build configurations
-func (c *MonoBuild) createStage(stageNumber int, configurations map[string]*BuildConfiguration) (*Stage, map[string]*BuildConfiguration, error) {
-	log := c.log.WithField("method", "createStages")
-
-	log.Infof("creating `Stage %d`", stageNumber)
-
-	stage := &Stage{
-		Label:          fmt.Sprintf("Stage %d", stageNumber),
-		Configurations: make([]*BuildConfiguration, 0),
-	}
-
-	newConfigurations := make(map[string]*BuildConfiguration, 0)
-	before := len(configurations)
-	for _, val := range configurations {
-		if len(val.Dependencies) == 0 {
-			stage.Configurations = append(stage.Configurations, val)
-			continue
-		}
-		add := true
-		for _, dep := range val.Dependencies {
-			add = add && c.dependencyProcessed(dep)
-		}
-		if add {
-			stage.Configurations = append(stage.Configurations, val)
-			continue
-		}
-		newConfigurations[val.Label] = val
-	}
-	after := len(newConfigurations)
-	if before == after {
-		return nil, newConfigurations, errors.New("dependencies are not valid")
-	}
-	return stage, newConfigurations, nil
-}
-
-// dependencyProcessed checks if a dependency is already build
-func (c *MonoBuild) dependencyProcessed(label string) bool {
-	for _, stage := range c.stages {
-		for _, cfg := range stage.Configurations {
-			if cfg.Label == label {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // AddBuildConfiguration allows adding a build configuration from code
 func (c *MonoBuild) AddBuildConfiguration(configuration *BuildConfiguration) error {
-	log := c.log.WithField("method", "AddBuildConfiguration")
-	log.Debug("adding configuration to list")
+	c.log.WithField("method", "AddBuildConfiguration").Debug("adding configuration to list")
 
-	if !configuration.configurationIsValid() {
-		return errors.New("configuration is not valid")
+	if configuration.Label == "" {
+		return errors.New("build configuration has no label")
 	}
-
 	if _, ok := c.configurations[configuration.Label]; ok {
-		return errors.New("non unique Labels found")
+		return fmt.Errorf("label %q is not unique", configuration.Label)
 	}
 
 	c.configurations[configuration.Label] = configuration

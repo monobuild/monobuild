@@ -13,9 +13,6 @@ fmt: ## gofmt and goimports all go files
 fmt-run: ## run gofmt all go files without changing
 	find . -name '*.go' -not -wholename './vendor/*' | while read -r file; do gofmt -l -s "$$file"; done
 
-test-file:
-	make build; mv .build/git-hook-commit ~/go/bin; git-hook-commit test/commit-message
-
 snapshot: ## Create snapshot build
 	goreleaser --skip=publish --clean --snapshot
 

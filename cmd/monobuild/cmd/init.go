@@ -35,10 +35,8 @@ The template used:
     environment:
       MONOBUILD_VERSION: <version>
     label: <current directory name>`,
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := methods.CreateMarkerFile(viper.GetString("marker")); err != nil {
-			panic(err)
-		}
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return methods.CreateMarkerFile(viper.GetString("marker"))
 	},
 }
 

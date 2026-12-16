@@ -3,14 +3,10 @@ package monobuild
 import "testing"
 
 func TestInvalidConfiguration(t *testing.T) {
-	bc := BuildConfiguration{}
-	result := bc.configurationIsValid()
-	if result {
-		t.Log("passed configuration was invalid but not rejected")
-		t.FailNow()
+	if err := NewMonoBuild(".").AddBuildConfiguration(&BuildConfiguration{}); err == nil {
+		t.Fatal("configuration without label was not rejected")
 	}
 }
-
 
 func TestConfigurationToSkip(t *testing.T) {
 	c := NewMonoBuild(".")
@@ -28,7 +24,7 @@ func TestConfigurationToSkip(t *testing.T) {
 	/* this is a call to a private method
 	 * therefore this does not classify as a black box test for
 	 * the api */
-	if err := c.createStages(c.configurations); err != nil {
+	if err := c.createStages(); err != nil {
 		t.Log("There should be stages")
 		t.FailNow()
 	}

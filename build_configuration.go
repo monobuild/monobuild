@@ -19,20 +19,17 @@ import (
 	"os"
 	"strings"
 
-	"github.com/go-playground/validator"
-	"github.com/hashicorp/go-multierror"
-	"github.com/sirupsen/logrus"
-	"mvdan.cc/sh/interp"
-	"mvdan.cc/sh/syntax"
+	"mvdan.cc/sh/v3/interp"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // BuildConfiguration contains information about how to build the software
 type BuildConfiguration struct {
-	Commands     []string          `yaml:"commands"`                  // Command is the command to run
-	Environment  map[string]string `yaml:"environment"`               // A list of environment variables to add to the env of the forked process
-	Label        string            `yaml:"label" validate:"required"` // Label is the name of the build configuration
-	Dependencies []string          `yaml:"dependencies"`              // A list of dependencies to other build configurations
-	Parallel     bool              `yaml:"parallel"`                  // Parallel determines whether build configuration is allowed to run in parallel
+	Commands     []string          `yaml:"commands"`     // Command is the command to run
+	Environment  map[string]string `yaml:"environment"`  // A list of environment variables to add to the env of the forked process
+	Label        string            `yaml:"label"`        // Label is the name of the build configuration
+	Dependencies []string          `yaml:"dependencies"` // A list of dependencies to other build configurations
+	Parallel     bool              `yaml:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
 
 	directory string `yaml:"-"` // directory is used to store the directory of the build configuration
 	skip      bool   `yaml:"-"` // skip is a flag to skip configuration based on the limit flag
@@ -45,29 +42,13 @@ func (configuration *BuildConfiguration) String() string {
 	return fmt.Sprintf("build configuration `%s`", configuration.Label)
 }
 
-func (configuration *BuildConfiguration) configurationIsValid() bool {
-	validate := validator.New()
-
-	err := validate.Struct(configuration)
-	if err != nil {
-		for _, err := range err.(validator.ValidationErrors) {
-			logrus.Errorf("%s is %s", err.StructField(), err.ActualTag())
-		}
-		return false
-	}
-	return true
-}
-
 // SetDirectory stores the directory of the build configuration
 func (configuration *BuildConfiguration) SetDirectory(path string) {
 	configuration.directory = path
 }
 
-// run executes a single configuration of a stage
-func (configuration *BuildConfiguration) run(stage *Stage) *multierror.Error {
-	var (
-		result *multierror.Error
-	)
+// run executes the commands of a configuration and stops at the first error
+func (configuration *BuildConfiguration) run(stage *Stage) error {
 	log := stage.Log.WithField("method", "run")
 
 	if configuration.skip {
@@ -75,30 +56,20 @@ func (configuration *BuildConfiguration) run(stage *Stage) *multierror.Error {
 		return nil
 	}
 
+	env := configuration.environment()
 	for _, cmd := range configuration.Commands {
 		log.Debugf("about to run %s", cmd)
-		p, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
+		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
 		if err != nil {
-			result = multierror.Append(result, err)
-		}
-
-		env, err := configuration.environment()
-		if err != nil {
-			result = multierror.Append(result, err)
+			return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
 		}
 		r, err := interp.New(interp.Env(env), interp.StdIO(os.Stdin, os.Stdout, os.Stderr), interp.Dir(configuration.directory))
 		if err != nil {
-			result = multierror.Append(result, err)
-			return result
+			return fmt.Errorf("%s: %w", configuration, err)
 		}
-		r.Reset()
-		err = r.Run(context.Background(), p)
-		if err != nil {
-			result = multierror.Append(result, err)
-		}
-		if nil != result {
-			break
+		if err := r.Run(context.Background(), file); err != nil {
+			return fmt.Errorf("%s: run %q: %w", configuration, cmd, err)
 		}
 	}
-	return result
+	return nil
 }

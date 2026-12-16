@@ -14,10 +14,10 @@
 package monobuild
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
-	"github.com/hashicorp/go-multierror"
 	"github.com/sirupsen/logrus"
 )
 
@@ -37,58 +37,39 @@ func (stage *Stage) String() string {
 
 // Execute runs the content of a stage
 func (stage *Stage) Execute(disableParallelism bool) error {
-	result := stage.executeSync(disableParallelism)
-	if nil == result && !disableParallelism {
-		stage.executeAsync()
+	if err := stage.executeSync(disableParallelism); err != nil || disableParallelism {
+		return err
 	}
-
-	return result.ErrorOrNil()
+	return stage.executeAsync()
 }
 
-// executeSync runs all configurations that are not allowed to run in parallel
-func (stage *Stage) executeSync(all bool) *multierror.Error {
-	var (
-		result *multierror.Error
-	)
+// executeSync runs all configurations that are not allowed to run in parallel and stops at the first error
+func (stage *Stage) executeSync(all bool) error {
 	log := stage.Log.WithField("method", "executeSync")
 
 	for _, cfg := range stage.Configurations {
-		if !cfg.Parallel || all {
+		if all || !cfg.Parallel {
 			log.Infof("working on %s", cfg)
-			err := cfg.run(stage)
-			if nil != err {
-				result = multierror.Append(result, err)
-				log.Error("error running configuration, breaking")
-				break
+			if err := cfg.run(stage); err != nil {
+				return err
 			}
 		}
 	}
-	return result
+	return nil
 }
 
-// executeAsync runs all configurations that are allowed to run in parallel
-func (stage *Stage) executeAsync() {
+// executeAsync runs all configurations that are allowed to run in parallel and returns all errors
+func (stage *Stage) executeAsync() error {
 	log := stage.Log.WithField("method", "executeAsync")
 
 	var wg sync.WaitGroup
-	for _, cfg := range stage.Configurations {
+	errs := make([]error, len(stage.Configurations))
+	for i, cfg := range stage.Configurations {
 		if cfg.Parallel {
-			wg.Add(1)
 			log.Infof("parallel working on %s", cfg)
-			go stage.executeWithWg(cfg, &wg)
+			wg.Go(func() { errs[i] = cfg.run(stage) })
 		}
 	}
 	wg.Wait()
-}
-
-// executeWithWg is a wrapper to run build asynchronously
-func (stage *Stage) executeWithWg(configuration *BuildConfiguration, wg *sync.WaitGroup) {
-	log := stage.Log.WithField("method", "executeAsync")
-	defer wg.Done()
-
-	err := configuration.run(stage)
-	if nil != err {
-		log.Errorf("error asynchronously running configuration: %s", err.Error())
-	}
-	log.Debugf("parallel execution done: %s", configuration)
+	return errors.Join(errs...)
 }

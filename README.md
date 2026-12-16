@@ -59,10 +59,13 @@ On the root level there are the following commandline parameters possible:
 |Parameter|Description|
 |---|---|
 |--config|Set an alternative config file|
-|--log-level|Set log level to debug, info or warn (fallback) (default "warn")|
+|--limit|Build only this build configuration and its dependencies|
+|--log-level|Set log level to trace, debug, info, warn or error; invalid values fall back to warn (default "warn")|
 |--marker|name of marker file (default ".MONOBUILD")|
 |--no-parallelism|disable parallel execution of steps|
-|--quit|Do not show header (version info and name)|
+|--quiet|Do not show header (version info and name)|
+
+Each parameter can also be set with an environment variable with the prefix `MONOBUILD_`, for example `MONOBUILD_LIMIT=main`.
 
 ### Sample layout
 

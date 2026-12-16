@@ -15,60 +15,15 @@ package monobuild
 
 import (
 	"os"
-	"strings"
 
-	"mvdan.cc/sh/expand"
+	"mvdan.cc/sh/v3/expand"
 )
 
-type MonobuildEnviron struct {
-	environmentVariables map[string]expand.Variable
-}
-
-func newMonobuildEnviron() MonobuildEnviron {
-	return MonobuildEnviron{environmentVariables: map[string]expand.Variable{}}
-}
-
-func (m MonobuildEnviron) Get(name string) expand.Variable {
-	if v, ok := m.environmentVariables[name]; ok {
-		return v
-	}
-	return expand.Variable{}
-}
-
-func (m MonobuildEnviron) Each(f func(name string, vr expand.Variable) bool) {
-	for s := range m.environmentVariables {
-		if !f(s, m.environmentVariables[s]) {
-			break
-		}
-	}
-}
-
-func (m MonobuildEnviron) Set(name string, vr expand.Variable) {
-	m.environmentVariables[name] = vr
-}
-
-// environment builds up a new environment variable list for a process to be executed
-func (configuration *BuildConfiguration) environment() (expand.Environ, error) {
-	var m = newMonobuildEnviron()
+// environment returns the host environment plus the configuration's variables; on duplicates the configuration wins
+func (configuration *BuildConfiguration) environment() expand.Environ {
 	env := os.Environ()
-	for i := range env {
-		kv := strings.SplitN(env[i], "=", 2)
-		m.Set(kv[0], expand.Variable{
-			Local:    false,
-			Exported: true,
-			ReadOnly: true,
-			NameRef:  true,
-			Value:    kv[1],
-		})
-	}
 	for k, v := range configuration.Environment {
-		m.Set(k, expand.Variable{
-			Local:    false,
-			Exported: true,
-			ReadOnly: true,
-			NameRef:  true,
-			Value:    v,
-		})
+		env = append(env, k+"="+v)
 	}
-	return m, nil
+	return expand.ListEnviron(env...)
 }

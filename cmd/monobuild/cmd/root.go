@@ -15,12 +15,12 @@
 package cmd
 
 import (
-	"fmt"
+	"os"
+	"strings"
+
+	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/cmd/monobuild/methods"
 	"github.com/sirupsen/logrus"
-	"os"
-
-	homedir "github.com/mitchellh/go-homedir"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -33,40 +33,39 @@ var rootCmd = &cobra.Command{
 	Short: "run a build",
 	Long: `Called without an argument monobuild will run a mono repository build with the 
 default flags or the ones provided in the configuration file.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		// set default log level
+	SilenceUsage: true,
+	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		methods.SetLogLevel(viper.GetString("log-level"))
-
-		if err := methods.Run(); err != nil {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(1)
-		}
+	},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return methods.Run()
 	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() {
+	// cobra prints the error
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
 		os.Exit(1)
 	}
 }
 
 func init() {
 	cobra.OnInitialize(initConfig)
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.monobuild.yaml)")
-	rootCmd.Flags().BoolP("no-parallelism", "s", false, "disable parallel execution of steps")
-	rootCmd.Flags().BoolP("quiet", "q", false, "Do not show header (version info and name)")
-	rootCmd.Flags().StringP("log-level", "l", "warn", "Set log level to debug, info or warn (fallback)")
-	rootCmd.Flags().StringP("marker", "m", ".MONOBUILD", "name of marker file")
-	rootCmd.Flags().StringP("limit", "o", "", "build only build configuration")
+	flags := rootCmd.PersistentFlags()
+	flags.StringVar(&cfgFile, "config", "", "config file (default is $HOME/.monobuild.yaml)")
+	flags.BoolP("no-parallelism", "s", false, "disable parallel execution of steps")
+	flags.BoolP("quiet", "q", false, "Do not show header (version info and name)")
+	flags.StringP("log-level", "l", "warn", "Set log level to trace, debug, info, warn or error (invalid values fall back to warn)")
+	flags.StringP("marker", "m", monobuild.DefaultMarkerName, "name of marker file")
+	flags.StringP("limit", "o", "", "build only this build configuration and its dependencies")
 
-	viper.BindPFlag("no-parallelism", rootCmd.Flags().Lookup("no-parallelism"))
-	viper.BindPFlag("quiet", rootCmd.Flags().Lookup("quiet"))
-	viper.BindPFlag("log-level", rootCmd.Flags().Lookup("log-level"))
-	viper.BindPFlag("marker", rootCmd.Flags().Lookup("marker"))
-	viper.BindPFlag("limit", rootCmd.Flags().Lookup("limit"))
+	for _, name := range []string{"no-parallelism", "quiet", "log-level", "marker", "limit"} {
+		if err := viper.BindPFlag(name, flags.Lookup(name)); err != nil {
+			panic(err)
+		}
+	}
 }
 
 // initConfig reads in config file and ENV variables if set.
@@ -76,7 +75,7 @@ func initConfig() {
 		viper.SetConfigFile(cfgFile)
 	} else {
 		// Find home directory.
-		home, err := homedir.Dir()
+		home, err := os.UserHomeDir()
 		if err != nil {
 			logrus.Error(err)
 			os.Exit(1)
@@ -87,7 +86,10 @@ func initConfig() {
 		viper.SetConfigName(".monobuild")
 	}
 
-	viper.AutomaticEnv() // read in environment variables that match
+	// read MONOBUILD_LIMIT etc., not unrelated variables such as LIMIT
+	viper.SetEnvPrefix("monobuild")
+	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+	viper.AutomaticEnv()
 
 	// If a config file is found, read it in.
 	if err := viper.ReadInConfig(); err == nil {
