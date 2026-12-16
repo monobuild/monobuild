@@ -17,9 +17,7 @@ func RunDaemon(configPath string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.LogLevel != "" {
-		SetLogLevel(cfg.LogLevel)
-	}
+	setLogger(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return daemon.New(cfg, versionNumber).Serve(ctx)

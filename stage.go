@@ -17,16 +17,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
-
-	"github.com/sirupsen/logrus"
 )
 
 // Stage is a build stage containing only independent build configurations
 type Stage struct {
 	Label          string
 	Configurations []*BuildConfiguration
-	Log            *logrus.Entry
+	Log            *slog.Logger
 
 	build *MonoBuild // build has the settings for the commands
 }
@@ -48,11 +47,11 @@ func (stage *Stage) Execute(ctx context.Context, disableParallelism bool) error 
 
 // executeSync runs all configurations that are not allowed to run in parallel and stops at the first error
 func (stage *Stage) executeSync(ctx context.Context, all bool) error {
-	log := stage.Log.WithField("method", "executeSync")
+	log := stage.Log.With("method", "executeSync")
 
 	for _, cfg := range stage.Configurations {
 		if all || !cfg.Parallel {
-			log.Infof("working on %s", cfg)
+			log.Info("working on configuration", "configuration", cfg.String())
 			if err := cfg.run(ctx, stage); err != nil {
 				return err
 			}
@@ -63,13 +62,13 @@ func (stage *Stage) executeSync(ctx context.Context, all bool) error {
 
 // executeAsync runs all configurations that are allowed to run in parallel and returns all errors
 func (stage *Stage) executeAsync(ctx context.Context) error {
-	log := stage.Log.WithField("method", "executeAsync")
+	log := stage.Log.With("method", "executeAsync")
 
 	var wg sync.WaitGroup
 	errs := make([]error, len(stage.Configurations))
 	for i, cfg := range stage.Configurations {
 		if cfg.Parallel {
-			log.Infof("parallel working on %s", cfg)
+			log.Info("working on configuration in parallel", "configuration", cfg.String())
 			wg.Go(func() { errs[i] = cfg.run(ctx, stage) })
 		}
 	}

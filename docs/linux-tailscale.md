@@ -47,12 +47,11 @@ The key is only needed for the first start. After that, the node uses its state.
 
 ## 4. Configure the login
 
-Replace `~/.config/monobuild/daemon.yaml` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional. `logLevel: info` adds the start lines to the log, for example `web UI on the tailnet at ...`; the Tailscale login URL is a warning and shows also without it.
+Replace `~/.config/monobuild/daemon.yaml` with one of the two variants. Keep your `allowedRoots`; `web.listen` is optional.
 
 ### Variant A: owner
 
 ```yaml
-logLevel: info
 allowedRoots: ["~/src"]
 web:
   listen: 127.0.0.1:7781     # optional: the local web UI without login
@@ -78,7 +77,6 @@ printf '%s\n' '<client secret>' > ~/.config/monobuild/oidc-secret
 5. Write `daemon.yaml`:
 
 ```yaml
-logLevel: info
 allowedRoots: ["~/src"]
 web:
   listen: 127.0.0.1:7781     # optional: the local web UI without login
@@ -118,7 +116,7 @@ journalctl --user -u monobuild | grep -i "login.tailscale.com" | tail -n 1
 monobuild daemon status
 ```
 
-The output must show `tailnet web UI https://monobuild.example-tailnet.ts.net`. The log must have the line `web UI on the tailnet at ...`.
+The output must show `tailnet web UI https://monobuild.example-tailnet.ts.net`. The log (JSON, one record per line) must have a record with `"msg":"web UI on the tailnet"`.
 
 ## 8. Open the web UI
 

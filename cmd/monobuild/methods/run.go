@@ -3,12 +3,12 @@ package methods
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/mise"
-	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 )
 
@@ -36,7 +36,7 @@ func Run() error {
 			tools.Output = func(*monobuild.BuildConfiguration) io.Writer { return os.Stderr }
 			cfg.Prepare = tools.Prepare
 		case misePath == "" && errors.Is(err, exec.ErrNotFound):
-			logrus.Debug("mise is not installed, tools are not installed")
+			slog.Debug("mise is not installed, tools are not installed")
 		default:
 			return err
 		}

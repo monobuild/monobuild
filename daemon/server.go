@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -31,7 +32,6 @@ import (
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/mise"
-	"github.com/sirupsen/logrus"
 	"gocloud.dev/blob"
 	"tailscale.com/tsnet"
 )
@@ -45,7 +45,7 @@ const (
 type Server struct {
 	cfg     Config
 	version string
-	log     *logrus.Entry
+	log     *slog.Logger
 	useMise bool
 	store   *store // store keeps the history; nil if it is disabled
 	webURL  string // webURL is the address of the web UI; empty if it is off
@@ -103,7 +103,7 @@ func New(cfg Config, version string) *Server {
 	return &Server{
 		cfg:        cfg,
 		version:    version,
-		log:        logrus.WithField("package", "daemon"),
+		log:        slog.With("package", "daemon"),
 		slots:      make(chan struct{}, cfg.MaxBuilds),
 		builds:     make(map[string]*build),
 		workspaces: make(map[string]*workspace),
@@ -143,7 +143,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.uploads = uploads
 	s.every(ctx, pruneInterval, func() {
 		if err := s.uploads.prune(time.Now()); err != nil {
-			s.log.Errorf("uploads: %v", err)
+			s.log.Error("uploads", "err", err)
 		}
 	})
 
@@ -151,7 +151,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.log.Infof("listening on %s", s.cfg.Socket)
+	s.log.Info("listening", "socket", s.cfg.Socket)
 
 	buildCtx, cancelBuilds := context.WithCancel(context.Background())
 	defer cancelBuilds()
@@ -267,12 +267,12 @@ func (s *Server) openStore(ctx context.Context) error {
 		return err
 	}
 	if err := st.recover(time.Now().UTC()); err != nil {
-		s.log.Errorf("history: %v", err)
+		s.log.Error("history", "err", err)
 	}
 	prune := func() {
 		removed, err := st.prune(time.Now().UTC())
 		if err != nil {
-			s.log.Errorf("history: %v", err)
+			s.log.Error("history", "err", err)
 		}
 		s.removeArtifacts(removed)
 	}
@@ -292,7 +292,7 @@ func (s *Server) find(id string) *build {
 	info, events, err := s.store.load(id)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			s.log.Errorf("history: %v", err)
+			s.log.Error("history", "err", err)
 		}
 		return nil
 	}

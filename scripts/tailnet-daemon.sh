@@ -41,7 +41,6 @@ trap 'exit 143' TERM
 
 cat >"$dir/daemon.yaml" <<Y
 socket: $sockdir/d.sock
-logLevel: info
 allowedRoots: ["$HOME"]
 history: {directory: $dir/history}
 uploads: {directory: $dir/uploads}

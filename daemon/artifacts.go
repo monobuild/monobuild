@@ -147,7 +147,7 @@ func (s *Server) removeArtifacts(ids []string) {
 				err = s.artifacts.Delete(ctx, obj.Key)
 			}
 			if err != nil {
-				s.log.Errorf("artifacts of build %s: %v", id, err)
+				s.log.Error("artifacts of build", "build", id, "err", err)
 				break
 			}
 		}
@@ -178,7 +178,7 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	reader, err := s.artifacts.NewReader(r.Context(), artifactKey(info.ID, name), nil)
 	if err != nil {
-		s.log.Errorf("artifact %s of build %s: %v", name, info.ID, err)
+		s.log.Error("artifact of build", "artifact", name, "build", info.ID, "err", err)
 		writeProblem(w, r, http.StatusInternalServerError, "STORAGE_FAILED", "the daemon could not read the artifact", nil)
 		return
 	}

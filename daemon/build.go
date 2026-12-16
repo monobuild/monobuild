@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"os"
 	"slices"
@@ -28,7 +29,6 @@ import (
 	"time"
 
 	"github.com/monobuild/monobuild"
-	"github.com/sirupsen/logrus"
 )
 
 // build is the state of one build; the event list is the full history for late subscribers
@@ -83,7 +83,7 @@ func storedBuild(info Build, events []Event) *build {
 func (b *build) storeError(err error) {
 	if err != nil && !b.storeFailed {
 		b.storeFailed = true
-		logrus.WithField("package", "daemon").Errorf("history of build %s: %v", b.info.ID, err)
+		slog.Error("history of build", "package", "daemon", "build", b.info.ID, "err", err)
 	}
 }
 

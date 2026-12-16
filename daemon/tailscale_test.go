@@ -1,17 +1,17 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/sirupsen/logrus"
-	logtest "github.com/sirupsen/logrus/hooks/test"
 
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
@@ -122,18 +122,25 @@ func TestTailscaleProtect(t *testing.T) {
 }
 
 func TestTailscaleLog(t *testing.T) {
-	logger, hook := logtest.NewNullLogger()
-	logf := tailscaleLog(logger)
+	var buf bytes.Buffer
+	logf := tailscaleLog(slog.New(slog.NewJSONHandler(&buf, nil)))
 	logf("To start this tsnet server, restart with TS_AUTHKEY set, or go to: %s", "https://login.example/a/123")
 	logf("tsnet running state path %s", "/state")
-	entries := hook.AllEntries()
+	var entries []struct{ Level, Msg string }
+	for line := range strings.Lines(buf.String()) {
+		var e struct{ Level, Msg string }
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, e)
+	}
 	if len(entries) != 2 {
 		t.Fatalf("%d entries", len(entries))
 	}
-	if entries[0].Level != logrus.WarnLevel || !strings.Contains(entries[0].Message, "https://login.example/a/123") || !strings.Contains(entries[0].Message, "authKeyFile") {
-		t.Errorf("login URL: %v %q", entries[0].Level, entries[0].Message)
+	if entries[0].Level != "WARN" || !strings.Contains(entries[0].Msg, "https://login.example/a/123") || !strings.Contains(entries[0].Msg, "authKeyFile") {
+		t.Errorf("login URL: %+v", entries[0])
 	}
-	if entries[1].Level != logrus.InfoLevel || entries[1].Message != "tailscale: tsnet running state path /state" {
-		t.Errorf("other message: %v %q", entries[1].Level, entries[1].Message)
+	if entries[1].Level != "INFO" || entries[1].Msg != "tailscale: tsnet running state path /state" {
+		t.Errorf("other message: %+v", entries[1])
 	}
 }

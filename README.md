@@ -78,7 +78,7 @@ On the root level there are the following commandline parameters possible:
 |--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon|
 |--daemon-ca|PEM file of the certificate authority of a remote daemon (default: the system roots)|
 |--limit|Build only this build configuration and its dependencies|
-|--log-level|Set log level to trace, debug, info, warn or error; invalid values fall back to warn (default "warn")|
+|--log-level|Log level: debug, info, warn or error; the log goes to stderr as JSON, and an unknown level is an error (default "warn")|
 |--marker|name of marker file (default ".MONOBUILD")|
 |--mise-path|path of the mise binary (default: mise from PATH if installed)|
 |--no-mise|do not install mise tools or add the mise environment|
@@ -147,7 +147,7 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
     environment:                                # added to the environment of each build
       PATH: /usr/local/bin:/usr/bin:/bin
     timeout: 30m                                # stops a build after this time; default: no limit
-    logLevel: info
+    logLevel: info                              # debug, info, warn or error; default: info; the log is JSON on stderr
     maxOutputBytes: 2097152                     # output kept per build configuration; later output is dropped
     mise:
       disabled: false

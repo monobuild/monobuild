@@ -112,7 +112,7 @@ func (s *Server) listenRemote() (*http.Server, net.Listener, error) {
 		return nil, nil, err
 	}
 	s.remoteURL = "https://" + ln.Addr().String()
-	s.log.Infof("remote clients and web UI on %s", s.remoteURL)
+	s.log.Info("remote clients and web UI", "url", s.remoteURL)
 	return &http.Server{Handler: s.remoteRoutes(), ReadHeaderTimeout: 10 * time.Second}, ln, nil
 }
 

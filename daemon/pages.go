@@ -191,7 +191,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 func (s *Server) renderStatus(w http.ResponseWriter, status int, name string, data any) {
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, name, data); err != nil {
-		s.log.Errorf("web: %s: %v", name, err)
+		s.log.Error("web page", "template", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

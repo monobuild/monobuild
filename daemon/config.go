@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ type Config struct {
 	AllowedRoots   []string          `yaml:"allowedRoots"`   // AllowedRoots are the directories that can contain workspaces; default the home directory
 	Environment    map[string]string `yaml:"environment"`    // Environment is added to the environment of each build
 	Timeout        time.Duration     `yaml:"timeout"`        // Timeout stops a build after this time; 0 means no limit
-	LogLevel       string            `yaml:"logLevel"`       // LogLevel is the log level of the daemon
+	LogLevel       slog.Level        `yaml:"logLevel"`       // LogLevel is the log level of the daemon: debug, info (default), warn or error
 	MaxOutputBytes int64             `yaml:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
 	Mise           MiseConfig        `yaml:"mise"`
 	History        HistoryConfig     `yaml:"history"`

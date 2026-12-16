@@ -93,7 +93,7 @@ func (s *Server) oidcLoginPage(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) oidcFail(w http.ResponseWriter, status int, message string, err error) {
-	s.log.Warnf("oidc login failed: %v", err)
+	s.log.Warn("oidc login failed", "err", err)
 	s.renderStatus(w, status, "login", loginView{Version: s.version, Title: "Log in", OIDC: true, Error: message})
 }
 

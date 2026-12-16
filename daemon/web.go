@@ -118,6 +118,6 @@ func (s *Server) listenWeb() (*http.Server, net.Listener, error) {
 	}
 	handler := loopbackHosts(s.webRoutes()) // the config allows only loopback addresses
 	s.webURL = "http://" + ln.Addr().String()
-	s.log.Infof("web UI on %s", s.webURL)
+	s.log.Info("web UI", "url", s.webURL)
 	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}, ln, nil
 }

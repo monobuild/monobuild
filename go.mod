@@ -4,7 +4,6 @@ go 1.27.4
 
 require (
 	github.com/coreos/go-oidc/v3 v3.22.0
-	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	go.yaml.in/yaml/v3 v3.0.6

@@ -62,7 +62,6 @@ Write `/etc/monobuild/daemon.yaml`. All folders are under the folders that syste
 
 ```yaml
 socket: /run/monobuild/monobuild.sock
-logLevel: info
 allowedRoots: ["/var/lib/monobuild"]
 environment:
   PATH: /usr/local/bin:/usr/bin:/bin       # the tools of the builds
@@ -131,7 +130,7 @@ sudo systemctl enable --now monobuild
 sudo journalctl -u monobuild -n 30
 ```
 
-The log must show `listening on /run/monobuild/monobuild.sock` and `remote clients and web UI on https://...`. Open the port `7780/tcp` in the firewall of the server for your clients.
+The log (JSON, one record per line) must have the records `"msg":"listening"` with the socket and `"msg":"remote clients and web UI"` with the URL. Open the port `7780/tcp` in the firewall of the server for your clients.
 
 ## 8. Connect a client
 

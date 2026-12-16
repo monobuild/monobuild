@@ -15,12 +15,13 @@
 package cmd
 
 import (
+	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/cmd/monobuild/methods"
-	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -34,8 +35,15 @@ var rootCmd = &cobra.Command{
 	Long: `Called without an argument monobuild will run a mono repository build with the 
 default flags or the ones provided in the configuration file.`,
 	SilenceUsage: true,
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
-		methods.SetLogLevel(viper.GetString("log-level"))
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := methods.ConfigureLogging(viper.GetString("log-level")); err != nil {
+			return err
+		}
+		// here and not in initConfig: the logger is ready only now
+		if file := viper.ConfigFileUsed(); file != "" {
+			slog.Info("using config file", "path", file)
+		}
+		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return methods.Run()
@@ -57,7 +65,7 @@ func init() {
 	flags.StringVar(&cfgFile, "config", "", "config file (default is $HOME/.monobuild.yaml)")
 	flags.BoolP("no-parallelism", "s", false, "disable parallel execution of steps")
 	flags.BoolP("quiet", "q", false, "Do not show header (version info and name)")
-	flags.StringP("log-level", "l", "warn", "Set log level to trace, debug, info, warn or error (invalid values fall back to warn)")
+	flags.StringP("log-level", "l", "warn", "log level: debug, info, warn or error; the log goes to stderr as JSON")
 	flags.StringP("marker", "m", monobuild.DefaultMarkerName, "name of marker file")
 	flags.StringP("limit", "o", "", "build only this build configuration and its dependencies")
 	flags.Bool("no-mise", false, "do not install mise tools or add the mise environment")
@@ -82,7 +90,7 @@ func initConfig() {
 		// Find home directory.
 		home, err := os.UserHomeDir()
 		if err != nil {
-			logrus.Error(err)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 
@@ -97,7 +105,5 @@ func initConfig() {
 	viper.AutomaticEnv()
 
 	// If a config file is found, read it in.
-	if err := viper.ReadInConfig(); err == nil {
-		logrus.Infof("Using config file: %s", viper.ConfigFileUsed())
-	}
+	_ = viper.ReadInConfig()
 }

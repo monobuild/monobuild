@@ -17,12 +17,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/sirupsen/logrus"
 
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
@@ -40,7 +39,7 @@ func (t *tailscaleOwner) protect(s *Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who, err := t.whoIs(r.Context(), r.RemoteAddr)
 		if err != nil {
-			s.log.Warnf("tailscale whois of %s: %v", r.RemoteAddr, err)
+			s.log.Warn("tailscale whois", "remote", r.RemoteAddr, "err", err)
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -50,7 +49,7 @@ func (t *tailscaleOwner) protect(s *Server, next http.Handler) http.Handler {
 			if who.UserProfile != nil {
 				login = who.UserProfile.LoginName
 			}
-			s.log.Warnf("tailscale user %q is not the owner of the node", login)
+			s.log.Warn("tailscale user is not the owner of the node", "user", login)
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -60,7 +59,7 @@ func (t *tailscaleOwner) protect(s *Server, next http.Handler) http.Handler {
 
 // tailscaleLog returns the UserLogf of the node: the login URL is a warning, so that the default log level shows
 // it; tsnet repeats it every few seconds until the node is logged in. The other messages are information.
-func tailscaleLog(log logrus.FieldLogger) func(format string, args ...any) {
+func tailscaleLog(log *slog.Logger) func(format string, args ...any) {
 	return func(format string, args ...any) {
 		msg := "tailscale: " + strings.TrimSpace(fmt.Sprintf(format, args...))
 		if strings.Contains(format, "go to: %s") { // tsnet: "To start this tsnet server, restart with TS_AUTHKEY set, or go to: %s"
@@ -135,7 +134,7 @@ func (s *Server) listenTailscale(ctx context.Context) (*http.Server, net.Listene
 		}
 		auth := &tailscaleOwner{whoIs: lc.WhoIs, owner: id}
 		handler = securityHeaders(auth.protect(s, s.webMux()))
-		s.log.Infof("tailscale web UI only for %s, the owner of the node", login)
+		s.log.Info("tailscale web UI only for the owner of the node", "owner", login)
 	}
 	ln, err := ts.ListenTLS("tcp", ":443")
 	if err != nil {
@@ -144,6 +143,6 @@ func (s *Server) listenTailscale(ctx context.Context) (*http.Server, net.Listene
 	s.mu.Lock()
 	s.tailscaleURL, s.tailscale = base, ts
 	s.mu.Unlock()
-	s.log.Infof("web UI on the tailnet at %s", base)
+	s.log.Info("web UI on the tailnet", "url", base)
 	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}, ln, nil
 }

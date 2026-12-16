@@ -19,13 +19,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/sirupsen/logrus"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -35,7 +35,7 @@ const DefaultMarkerName = ".MONOBUILD"
 type (
 	// MonoBuild contains all data required to run the program
 	MonoBuild struct {
-		log            *logrus.Entry                  // base logging facility
+		log            *slog.Logger                   // base logging facility
 		stages         []*Stage                       // build stages are stored here
 		baseDirectory  string                         // baseDirectory determines the root from where to scan
 		configurations map[string]*BuildConfiguration // configurations all found configurations
@@ -63,7 +63,7 @@ type (
 // NewMonoBuild creates an empty mono build runner
 func NewMonoBuild(baseDir string) *MonoBuild {
 	return &MonoBuild{
-		log:            logrus.WithField("package", "monobuild"),
+		log:            slog.With("package", "monobuild"),
 		baseDirectory:  baseDir,
 		configurations: make(map[string]*BuildConfiguration),
 		MarkerName:     DefaultMarkerName,
@@ -75,7 +75,7 @@ func (c *MonoBuild) walk() error {
 	if c.MarkerName == "" {
 		return errors.New("marker name is empty")
 	}
-	log := c.log.WithField("method", "walk")
+	log := c.log.With("method", "walk")
 	return filepath.WalkDir(c.baseDirectory, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return err
@@ -88,7 +88,7 @@ func (c *MonoBuild) walk() error {
 		if err != nil {
 			return err
 		}
-		log.Infof("build configuration found at %s", marker)
+		log.Info("build configuration found", "marker", marker)
 		var bc BuildConfiguration
 		if err := yaml.Unmarshal(content, &bc); err != nil {
 			return fmt.Errorf("%s: %w", marker, err)
@@ -103,8 +103,8 @@ func (c *MonoBuild) walk() error {
 
 // Setup calculates the stages with assigned build configurations
 func (c *MonoBuild) Setup(limitTo string) error {
-	log := c.log.WithField("method", "Setup")
-	log.Debugf("setup for %d configurations", len(c.configurations))
+	log := c.log.With("method", "Setup")
+	log.Debug("setup", "configurations", len(c.configurations))
 
 	c.stages = nil
 	c.ready = false
@@ -116,7 +116,7 @@ func (c *MonoBuild) Setup(limitTo string) error {
 		if _, ok := c.configurations[limitTo]; !ok {
 			return fmt.Errorf("unknown build configuration %q", limitTo)
 		}
-		log.Infof("limiting to configuration [%s]", limitTo)
+		log.Info("limiting to configuration", "configuration", limitTo)
 	}
 	for _, cfg := range c.configurations {
 		cfg.skip = limitTo != ""
@@ -148,8 +148,8 @@ func (c *MonoBuild) Run() error {
 
 // RunContext executes the build configurations; cancelling ctx stops the running commands
 func (c *MonoBuild) RunContext(ctx context.Context) error {
-	log := c.log.WithField("method", "Run")
-	log.Debugf("running for %d configurations", len(c.configurations))
+	log := c.log.With("method", "Run")
+	log.Debug("running", "configurations", len(c.configurations))
 
 	if !c.ready {
 		return errors.New("setup not done")
@@ -169,11 +169,11 @@ func (c *MonoBuild) RunContext(ctx context.Context) error {
 }
 
 // printStageInformation prints out some debug information about stages
-func (c *MonoBuild) printStageInformation(log *logrus.Entry) {
+func (c *MonoBuild) printStageInformation(log *slog.Logger) {
 	for _, stage := range c.stages {
-		log.Debugf("%s", stage)
+		log.Debug("stage", "stage", stage.String())
 		for _, cfg := range stage.Configurations {
-			log.Debugf("  %s", cfg)
+			log.Debug("configuration of the stage", "stage", stage.Label, "configuration", cfg.String())
 		}
 	}
 }
@@ -185,18 +185,18 @@ func (c *MonoBuild) Stages() []*Stage {
 
 // LoadConfigurations scans the directory tree for build configurations
 func (c *MonoBuild) LoadConfigurations() error {
-	c.log.WithField("method", "LoadConfigurations").Debug("Loading configurations from filesystem")
+	c.log.Debug("loading configurations from the file system", "method", "LoadConfigurations")
 	return c.walk()
 }
 
 // createStages builds stages from build configurations; a stage holds configurations whose dependencies are in earlier stages
 func (c *MonoBuild) createStages() error {
-	log := c.log.WithField("method", "createStages")
+	log := c.log.With("method", "createStages")
 	pending := slices.Sorted(maps.Keys(c.configurations))
 	done := make(map[string]bool)
 	for len(pending) > 0 {
 		stage := &Stage{Label: fmt.Sprintf("Stage %d", len(c.stages)), Log: c.log, build: c}
-		log.Infof("creating `%s`", stage.Label)
+		log.Info("creating stage", "stage", stage.Label)
 		var rest []string
 		for _, label := range pending {
 			cfg := c.configurations[label]
@@ -220,7 +220,7 @@ func (c *MonoBuild) createStages() error {
 
 // AddBuildConfiguration allows adding a build configuration from code
 func (c *MonoBuild) AddBuildConfiguration(configuration *BuildConfiguration) error {
-	c.log.WithField("method", "AddBuildConfiguration").Debug("adding configuration to list")
+	c.log.Debug("adding configuration to list", "method", "AddBuildConfiguration")
 
 	if configuration.Label == "" {
 		return errors.New("build configuration has no label")

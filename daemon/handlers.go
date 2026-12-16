@@ -236,7 +236,7 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errHashMismatch):
 		writeProblem(w, r, http.StatusUnprocessableEntity, "HASH_MISMATCH", "the content does not match the hash in the path; did the file change?", nil)
 	case err != nil:
-		s.log.Errorf("blob %s: %v", hash, err)
+		s.log.Error("blob", "hash", hash, "err", err)
 		writeProblem(w, r, http.StatusInternalServerError, "STORAGE_FAILED", "the daemon could not store the blob", nil)
 	case created:
 		w.WriteHeader(http.StatusCreated)
@@ -312,7 +312,7 @@ func (s *Server) page(query listQuery) BuildList {
 	if s.store != nil {
 		stored, err := s.store.list()
 		if err != nil {
-			s.log.Errorf("history: %v", err)
+			s.log.Error("history", "err", err)
 		}
 		for _, info := range stored {
 			if !inMemory[info.ID] {

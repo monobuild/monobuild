@@ -62,12 +62,12 @@ func (configuration *BuildConfiguration) Skipped() bool {
 
 // run executes the commands of a configuration and stops at the first error
 func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) (err error) {
-	log := stage.Log.WithField("method", "run")
+	log := stage.Log.With("method", "run")
 	build := stage.build
 	event := Event{Stage: stage.Label, Configuration: configuration.Label}
 
 	if configuration.skip {
-		log.Infof("%s will be skipped", configuration)
+		log.Info("configuration will be skipped", "configuration", configuration.String())
 		event.Type = EventConfigurationSkipped
 		build.emit(event)
 		return nil
@@ -94,7 +94,7 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 		stdout, stderr = build.Output(configuration)
 	}
 	for _, cmd := range configuration.Commands {
-		log.Debugf("about to run %s", cmd)
+		log.Debug("about to run", "command", cmd)
 		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
 		if err != nil {
 			return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
