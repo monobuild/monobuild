@@ -45,6 +45,7 @@ type Server struct {
 	version string
 	log     *logrus.Entry
 	useMise bool
+	store   *store // store keeps the history; nil if it is disabled
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines
@@ -88,6 +89,12 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}
 
+	if !s.cfg.History.Disabled {
+		if err := s.openStore(ctx); err != nil {
+			return err
+		}
+	}
+
 	ln, err := listen(s.cfg.Socket)
 	if err != nil {
 		return err
@@ -123,6 +130,58 @@ func (s *Server) Serve(ctx context.Context) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
+// pruneInterval is how often old builds are deleted from the history
+const pruneInterval = time.Hour
+
+// openStore opens the history, marks builds of a stopped daemon as failed and deletes old builds until ctx is done
+func (s *Server) openStore(ctx context.Context) error {
+	st, err := newStore(s.cfg.History.Directory, s.cfg.History.Days)
+	if err != nil {
+		return err
+	}
+	if err := st.recover(time.Now().UTC()); err != nil {
+		s.log.Errorf("history: %v", err)
+	}
+	prune := func() {
+		if err := st.prune(time.Now().UTC()); err != nil {
+			s.log.Errorf("history: %v", err)
+		}
+	}
+	prune()
+	go func() {
+		ticker := time.NewTicker(pruneInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				prune()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	s.store = st
+	return nil
+}
+
+// find returns a build from memory or from the history; nil if there is none
+func (s *Server) find(id string) *build {
+	s.mu.Lock()
+	b := s.builds[id]
+	s.mu.Unlock()
+	if b != nil || s.store == nil {
+		return b
+	}
+	info, events, err := s.store.load(id)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			s.log.Errorf("history: %v", err)
+		}
+		return nil
+	}
+	return storedBuild(info, events)
+}
+
 // listen creates the socket with mode 0600 in a directory with mode 0700 and removes a stale socket
 func listen(path string) (net.Listener, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -153,7 +212,7 @@ func (s *Server) start(request BuildRequest, mb *monobuild.MonoBuild) (*build, e
 	if s.shuttingDown {
 		return nil, errShuttingDown
 	}
-	b := newBuild(s.ctx, request, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes)
+	b := newBuild(s.ctx, request, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
 	s.builds[b.info.ID] = b
 	s.running.Add(1)
 	go s.run(b, mb)
@@ -166,6 +225,7 @@ var errShuttingDown = errors.New("the daemon is shutting down")
 func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	defer s.running.Done()
 	defer func() { time.AfterFunc(retention, func() { s.forget(b.info.ID) }) }()
+	defer b.closeLog()
 	defer b.cancel()
 
 	ctx := b.ctx

@@ -36,6 +36,7 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 		AllowedRoots:   []string{t.TempDir()},
 		Environment:    map[string]string{"MB_CFG": "cfgval"},
 		Mise:           MiseConfig{Disabled: true},
+		History:        HistoryConfig{Days: 7, Directory: filepath.Join(dir, "history")},
 	}
 	if change != nil {
 		change(&cfg)
@@ -68,6 +69,7 @@ func startDaemon(t *testing.T, change func(*Config)) *testDaemon {
 		}
 		select {
 		case err := <-served:
+			stopped = true
 			t.Fatalf("daemon stopped: %v", err)
 		default:
 		}

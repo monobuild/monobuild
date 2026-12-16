@@ -16,36 +16,73 @@ package daemon
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/monobuild/monobuild"
+	"github.com/sirupsen/logrus"
 )
 
 // build is the state of one build; the event list is the full history for late subscribers
 type build struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
-	maxOutput int64 // maxOutput is the output limit per configuration in bytes
+	maxOutput int64  // maxOutput is the output limit per configuration in bytes
+	store     *store // store keeps the build on disk; nil without history
 
 	mu          sync.Mutex
 	info        Build
 	events      []Event
 	changed     chan struct{}    // changed is closed and replaced when an event is added
 	outputBytes map[string]int64 // outputBytes counts the output per configuration; above maxOutput means truncated
+	eventLog    *os.File         // eventLog receives the events; nil without history
+	storeFailed bool             // storeFailed is set after the first store error, which is logged
 }
 
-func newBuild(ctx context.Context, request BuildRequest, stages []Stage, maxOutput int64) *build {
+func newBuild(ctx context.Context, request BuildRequest, stages []Stage, maxOutput int64, st *store) *build {
 	ctx, cancel := context.WithCancel(ctx)
-	return &build{
+	b := &build{
 		ctx:         ctx,
 		cancel:      cancel,
 		maxOutput:   maxOutput,
+		store:       st,
 		info:        Build{ID: rand.Text(), BuildRequest: request, Status: StatusQueued, CreatedAt: time.Now().UTC(), Stages: stages},
 		changed:     make(chan struct{}),
 		outputBytes: make(map[string]int64),
+	}
+	if st != nil {
+		var err error
+		b.eventLog, err = st.eventLog(b.info.ID)
+		b.storeError(err)
+		b.storeError(st.save(b.info))
+	}
+	return b
+}
+
+// storedBuild returns a finished build that was read from the store
+func storedBuild(info Build, events []Event) *build {
+	return &build{ctx: context.Background(), cancel: func() {}, info: info, events: events, changed: make(chan struct{})}
+}
+
+// storeError logs the first error of the store; the build goes on without a complete history
+func (b *build) storeError(err error) {
+	if err != nil && !b.storeFailed {
+		b.storeFailed = true
+		logrus.WithField("package", "daemon").Errorf("history of build %s: %v", b.info.ID, err)
+	}
+}
+
+// closeLog closes the event file after the last event
+func (b *build) closeLog() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.eventLog != nil {
+		b.storeError(b.eventLog.Close())
+		b.eventLog = nil
 	}
 }
 
@@ -82,6 +119,11 @@ func (info *Build) configuration(label string) *Configuration {
 func (b *build) snapshot() Build {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.snapshotLocked()
+}
+
+// snapshotLocked is snapshot with b.mu held
+func (b *build) snapshotLocked() Build {
 	info := b.info
 	info.Stages = slices.Clone(info.Stages)
 	for i := range info.Stages {
@@ -105,14 +147,29 @@ func (b *build) add(event Event, update func(*Build)) {
 	defer b.mu.Unlock()
 	if update != nil {
 		update(&b.info)
+		b.saveLocked()
 	}
 	b.appendLocked(event)
+}
+
+// saveLocked writes the build resource to the store; b.mu must be held
+func (b *build) saveLocked() {
+	if b.store != nil {
+		b.storeError(b.store.save(b.snapshotLocked()))
+	}
 }
 
 // appendLocked appends an event and wakes the subscribers; b.mu must be held
 func (b *build) appendLocked(event Event) {
 	event.Time = time.Now().UTC()
 	b.events = append(b.events, event)
+	if b.eventLog != nil {
+		line, err := json.Marshal(event)
+		if err == nil {
+			_, err = b.eventLog.Write(append(line, '\n'))
+		}
+		b.storeError(err)
+	}
 	close(b.changed)
 	b.changed = make(chan struct{})
 }
@@ -138,6 +195,7 @@ func (b *build) output(configuration, stream string, p []byte) {
 	b.appendLocked(Event{Type: EventOutputTruncated, Configuration: configuration})
 	if c := b.info.configuration(configuration); c != nil {
 		c.OutputTruncated = true
+		b.saveLocked()
 	}
 }
 

@@ -119,7 +119,7 @@ mise also applies its global config. Use `--no-mise` to turn this off.
 
 `monobuild --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client.
 
-`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. The daemon sets `CI=true` for the commands.
+`monobuild daemon` runs a build daemon in the foreground. It listens on a Unix socket (mode 0600) and runs builds that clients send to it. Builds in the same directory wait for each other. The daemon sets `CI=true` for the commands. Builds and their output are kept on disk for 7 days (mode 0700, because output can contain secrets); builds that were running when the daemon stopped are marked as failed at the next start.
 
 The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `<user config dir>/monobuild/daemon.yaml` (`~/.config` on Linux, `~/Library/Application Support` on macOS). All fields are optional:
 
@@ -134,6 +134,10 @@ The configuration is read from `--daemon-config`, `MONOBUILD_DAEMON_CONFIG` or `
     mise:
       disabled: false
       path: ""                                  # default: mise from PATH if installed
+    history:
+      disabled: false                           # true: finished builds stay only 10 minutes in memory
+      days: 7                                   # builds older than this are deleted
+      directory: ""                             # default: $XDG_STATE_HOME/monobuild/history, else ~/Library/Application Support/monobuild/history (macOS) or ~/.local/state/monobuild/history
 
 To run the daemon as a user service, use `monobuild daemon install` (`--daemon-config` and `--binary` are optional). On macOS this installs a launchd user agent (`~/Library/LaunchAgents/com.github.monobuild.daemon.plist`, log in `~/Library/Logs/monobuild/daemon.log`); on Linux a systemd user service (`~/.config/systemd/user/monobuild.service`, log in the journal). The service gets the `PATH` of the shell that runs `install`; install again after you change it. `monobuild daemon status` shows the state, `monobuild daemon uninstall` removes the service. On Linux, a user service stops when you log out unless you run `loginctl enable-linger`.
 

@@ -149,10 +149,23 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 func (s *Server) page(query listQuery) BuildList {
 	s.mu.Lock()
 	builds := make([]Build, 0, len(s.builds))
-	for _, b := range s.builds {
+	inMemory := make(map[string]bool, len(s.builds))
+	for id, b := range s.builds {
 		builds = append(builds, b.snapshot())
+		inMemory[id] = true
 	}
 	s.mu.Unlock()
+	if s.store != nil {
+		stored, err := s.store.list()
+		if err != nil {
+			s.log.Errorf("history: %v", err)
+		}
+		for _, info := range stored {
+			if !inMemory[info.ID] {
+				builds = append(builds, info)
+			}
+		}
+	}
 
 	builds = slices.DeleteFunc(builds, func(b Build) bool {
 		return (len(query.statuses) > 0 && !slices.Contains(query.statuses, b.Status)) ||
@@ -171,9 +184,7 @@ func (s *Server) page(query listQuery) BuildList {
 
 // lookup returns the build of the path id or writes a 404 problem
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *build {
-	s.mu.Lock()
-	b := s.builds[r.PathValue("id")]
-	s.mu.Unlock()
+	b := s.find(r.PathValue("id"))
 	if b == nil {
 		writeProblem(w, r, http.StatusNotFound, "BUILD_NOT_FOUND", "no build with id "+r.PathValue("id"), nil)
 	}

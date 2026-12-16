@@ -54,3 +54,14 @@ func TestLoadConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfigHistoryDefaults(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/state")
+	cfg, err := LoadConfig(writeConfig(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.History.Days != 7 || cfg.History.Directory != "/state/monobuild/history" || cfg.History.Disabled {
+		t.Fatalf("got %+v", cfg.History)
+	}
+}

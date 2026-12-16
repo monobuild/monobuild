@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -39,6 +40,27 @@ type Config struct {
 	LogLevel       string            `yaml:"logLevel"`       // LogLevel is the log level of the daemon
 	MaxOutputBytes int64             `yaml:"maxOutputBytes"` // MaxOutputBytes limits the kept output per build configuration; default 2 MiB
 	Mise           MiseConfig        `yaml:"mise"`
+	History        HistoryConfig     `yaml:"history"`
+}
+
+// HistoryConfig configures the build history on disk
+type HistoryConfig struct {
+	Disabled  bool   `yaml:"disabled"`  // Disabled keeps finished builds only 10 minutes in memory
+	Days      int    `yaml:"days"`      // Days is how long builds are kept; default 7
+	Directory string `yaml:"directory"` // Directory is where builds are stored; default DefaultHistoryDirectory
+}
+
+// DefaultHistoryDirectory returns $XDG_STATE_HOME/monobuild/history, else a per-user state directory
+func DefaultHistoryDirectory() (string, error) {
+	if dir := os.Getenv("XDG_STATE_HOME"); dir != "" {
+		return filepath.Join(dir, "monobuild", "history"), nil
+	}
+	if runtime.GOOS == "darwin" {
+		dir, err := os.UserConfigDir()
+		return filepath.Join(dir, "monobuild", "history"), err
+	}
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state", "monobuild", "history"), err
 }
 
 // MiseConfig configures the mise integration
@@ -101,8 +123,15 @@ func LoadConfig(path string) (Config, error) {
 
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
-	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 {
-		return errors.New("maxBuilds, timeout and maxOutputBytes must not be negative")
+	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes and history.days must not be negative")
+	}
+	cfg.History.Days = cmp.Or(cfg.History.Days, 7)
+	if cfg.History.Directory == "" {
+		var err error
+		if cfg.History.Directory, err = DefaultHistoryDirectory(); err != nil {
+			return err
+		}
 	}
 	cfg.MaxBuilds = cmp.Or(cfg.MaxBuilds, 1)
 	cfg.MaxOutputBytes = cmp.Or(cfg.MaxOutputBytes, 2<<20)
@@ -117,6 +146,7 @@ func (cfg *Config) setDefaults() error {
 		}
 	}
 	cfg.Socket = expandHome(cfg.Socket, home)
+	cfg.History.Directory = expandHome(cfg.History.Directory, home)
 	if len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = []string{home}
 	}
