@@ -14,8 +14,10 @@
 package monobuild
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -41,6 +43,17 @@ type (
 
 		DisableParallelism bool   // DisableParallelism can be used to run build independently of markers
 		MarkerName         string // MarkerName is the name of the file with the build configuration
+
+		Stdin  io.Reader // Stdin is the input of the commands; nil means os.Stdin, an empty reader means no input
+		Stdout io.Writer // Stdout receives the output of the commands; nil means os.Stdout; parallel configurations write at the same time
+		Stderr io.Writer // Stderr receives the errors of the commands; nil means os.Stderr; parallel configurations write at the same time
+
+		// Prepare is called before the commands of a build configuration run, also at the same time for parallel configurations.
+		// It gets the environment of the process and returns the environment for the commands; the marker variables are added after it.
+		Prepare func(ctx context.Context, configuration *BuildConfiguration, env []string) ([]string, error)
+
+		// OnEvent receives progress events, also at the same time for parallel configurations
+		OnEvent func(Event)
 	}
 )
 
@@ -127,6 +140,11 @@ func (c *MonoBuild) enable(label string) {
 
 // Run executes the build configurations
 func (c *MonoBuild) Run() error {
+	return c.RunContext(context.Background())
+}
+
+// RunContext executes the build configurations; cancelling ctx stops the running commands
+func (c *MonoBuild) RunContext(ctx context.Context) error {
 	log := c.log.WithField("method", "Run")
 	log.Debugf("running for %d configurations", len(c.configurations))
 
@@ -136,8 +154,12 @@ func (c *MonoBuild) Run() error {
 
 	c.printStageInformation(log)
 	for _, stage := range c.stages {
-		if err := stage.Execute(c.DisableParallelism); err != nil {
-			return fmt.Errorf("%s: %w", stage.Label, err)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c.emit(Event{Type: EventStageStarted, Stage: stage.Label})
+		if err := stage.Execute(ctx, c.DisableParallelism); err != nil {
+			return fmt.Errorf("%s: %w", stage.Label, errors.Join(err, ctx.Err()))
 		}
 	}
 	return nil
@@ -165,7 +187,7 @@ func (c *MonoBuild) createStages() error {
 	pending := slices.Sorted(maps.Keys(c.configurations))
 	done := make(map[string]bool)
 	for len(pending) > 0 {
-		stage := &Stage{Label: fmt.Sprintf("Stage %d", len(c.stages)), Log: c.log}
+		stage := &Stage{Label: fmt.Sprintf("Stage %d", len(c.stages)), Log: c.log, build: c}
 		log.Infof("creating `%s`", stage.Label)
 		var rest []string
 		for _, label := range pending {

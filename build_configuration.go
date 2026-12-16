@@ -14,8 +14,10 @@
 package monobuild
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -47,27 +49,52 @@ func (configuration *BuildConfiguration) SetDirectory(path string) {
 	configuration.directory = path
 }
 
+// Directory returns the directory of the build configuration; empty means the current directory
+func (configuration *BuildConfiguration) Directory() string {
+	return configuration.directory
+}
+
 // run executes the commands of a configuration and stops at the first error
-func (configuration *BuildConfiguration) run(stage *Stage) error {
+func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) (err error) {
 	log := stage.Log.WithField("method", "run")
+	build := stage.build
+	event := Event{Stage: stage.Label, Configuration: configuration.Label}
 
 	if configuration.skip {
 		log.Infof("%s will be skipped", configuration)
+		event.Type = EventConfigurationSkipped
+		build.emit(event)
 		return nil
 	}
 
-	env := configuration.environment()
+	event.Type = EventConfigurationStarted
+	build.emit(event)
+	defer func() {
+		event.Type, event.Err = EventConfigurationFinished, err
+		build.emit(event)
+	}()
+
+	base := os.Environ()
+	if build.Prepare != nil {
+		if base, err = build.Prepare(ctx, configuration, base); err != nil {
+			return fmt.Errorf("%s: prepare: %w", configuration, err)
+		}
+	}
+	env := configuration.environment(base)
+	stdin := cmp.Or[io.Reader](build.Stdin, os.Stdin)
+	stdout := cmp.Or[io.Writer](build.Stdout, os.Stdout)
+	stderr := cmp.Or[io.Writer](build.Stderr, os.Stderr)
 	for _, cmd := range configuration.Commands {
 		log.Debugf("about to run %s", cmd)
 		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
 		if err != nil {
 			return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
 		}
-		r, err := interp.New(interp.Env(env), interp.StdIO(os.Stdin, os.Stdout, os.Stderr), interp.Dir(configuration.directory))
+		r, err := interp.New(interp.Env(env), interp.StdIO(stdin, stdout, stderr), interp.Dir(configuration.directory))
 		if err != nil {
 			return fmt.Errorf("%s: %w", configuration, err)
 		}
-		if err := r.Run(context.Background(), file); err != nil {
+		if err := r.Run(ctx, file); err != nil {
 			return fmt.Errorf("%s: run %q: %w", configuration, cmd, err)
 		}
 	}

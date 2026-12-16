@@ -115,13 +115,16 @@ To use monobuild create an instance by calling `NewMonobuild` with the base path
 
     // cfg.DisableParallelism = true to disable any parallel tasks
     // cfg.MarkerName = "somestring" to use somestring as markerfile
+    // cfg.Stdin, cfg.Stdout, cfg.Stderr to redirect the commands (default: os.Stdin, os.Stdout, os.Stderr)
+    // cfg.Prepare to change the environment of a build configuration before its commands run
+    // cfg.OnEvent to receive progress events (stage started, configuration started, finished or skipped)
 
 A four step process follows:
 
 1. Load the build configurations from disk using `cfg.LoadConfigurations()`
 2. Add configurations from code using `cfg.AddBuildConfiguration()`
 3. Run `cfg.Setup()` to build the plan
-4. Execute the build using `cfg.Run()`
+4. Execute the build using `cfg.Run()`, or `cfg.RunContext(ctx)` to be able to cancel it
 
 See the monobuild utility for an example how to consume this library.
 

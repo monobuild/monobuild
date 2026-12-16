@@ -1,6 +1,9 @@
 package monobuild
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestInvalidConfiguration(t *testing.T) {
 	if err := NewMonoBuild(".").AddBuildConfiguration(&BuildConfiguration{}); err == nil {
@@ -34,7 +37,7 @@ func TestConfigurationToSkip(t *testing.T) {
 		t.FailNow()
 	}
 
-	if err := c.stages[0].Configurations[0].run(c.stages[0]); err != nil {
+	if err := c.stages[0].Configurations[0].run(context.Background(), c.stages[0]); err != nil {
 		t.Log("there should be no error because the build configuration should be skipped")
 		t.Logf("error returned: %s", err)
 		t.FailNow()

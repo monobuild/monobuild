@@ -14,14 +14,14 @@
 package monobuild
 
 import (
-	"os"
+	"slices"
 
 	"mvdan.cc/sh/v3/expand"
 )
 
-// environment returns the host environment plus the configuration's variables; on duplicates the configuration wins
-func (configuration *BuildConfiguration) environment() expand.Environ {
-	env := os.Environ()
+// environment returns base plus the configuration's variables; on duplicates the configuration wins
+func (configuration *BuildConfiguration) environment(base []string) expand.Environ {
+	env := slices.Clip(base) // append must not write into a slice that parallel configurations share
 	for k, v := range configuration.Environment {
 		env = append(env, k+"="+v)
 	}

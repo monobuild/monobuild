@@ -14,6 +14,7 @@
 package monobuild
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -26,6 +27,8 @@ type Stage struct {
 	Label          string
 	Configurations []*BuildConfiguration
 	Log            *logrus.Entry
+
+	build *MonoBuild // build has the settings for the commands
 }
 
 // The String method is used to print values passed as an operand
@@ -36,21 +39,21 @@ func (stage *Stage) String() string {
 }
 
 // Execute runs the content of a stage
-func (stage *Stage) Execute(disableParallelism bool) error {
-	if err := stage.executeSync(disableParallelism); err != nil || disableParallelism {
+func (stage *Stage) Execute(ctx context.Context, disableParallelism bool) error {
+	if err := stage.executeSync(ctx, disableParallelism); err != nil || disableParallelism {
 		return err
 	}
-	return stage.executeAsync()
+	return stage.executeAsync(ctx)
 }
 
 // executeSync runs all configurations that are not allowed to run in parallel and stops at the first error
-func (stage *Stage) executeSync(all bool) error {
+func (stage *Stage) executeSync(ctx context.Context, all bool) error {
 	log := stage.Log.WithField("method", "executeSync")
 
 	for _, cfg := range stage.Configurations {
 		if all || !cfg.Parallel {
 			log.Infof("working on %s", cfg)
-			if err := cfg.run(stage); err != nil {
+			if err := cfg.run(ctx, stage); err != nil {
 				return err
 			}
 		}
@@ -59,7 +62,7 @@ func (stage *Stage) executeSync(all bool) error {
 }
 
 // executeAsync runs all configurations that are allowed to run in parallel and returns all errors
-func (stage *Stage) executeAsync() error {
+func (stage *Stage) executeAsync(ctx context.Context) error {
 	log := stage.Log.WithField("method", "executeAsync")
 
 	var wg sync.WaitGroup
@@ -67,7 +70,7 @@ func (stage *Stage) executeAsync() error {
 	for i, cfg := range stage.Configurations {
 		if cfg.Parallel {
 			log.Infof("parallel working on %s", cfg)
-			wg.Go(func() { errs[i] = cfg.run(stage) })
+			wg.Go(func() { errs[i] = cfg.run(ctx, stage) })
 		}
 	}
 	wg.Wait()
