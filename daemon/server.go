@@ -523,7 +523,6 @@ func send(ctx context.Context, ch chan struct{}) error {
 	}
 }
 
-// prepare returns the Prepare hook of a build: CI=true, the configured environment, then mise
 // prepare returns the Prepare hook: CI=true, the configured environment, the secrets, then mise
 func (s *Server) prepare(b *build, secrets []string) func(context.Context, *monobuild.BuildConfiguration, []string) ([]string, error) {
 	extra := []string{"CI=true"}
