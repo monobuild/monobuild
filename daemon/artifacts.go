@@ -27,6 +27,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/monobuild/monobuild"
@@ -152,6 +153,49 @@ func (s *Server) removeArtifacts(ids []string) {
 			}
 		}
 	}
+}
+
+// pruneArtifacts keeps the artifacts of info and of the newest finished builds of its project (same client and
+// workspace path), artifacts.keepBuilds builds in all, and removes those of the older builds
+func (s *Server) pruneArtifacts(info Build) {
+	if s.artifacts == nil || len(info.Artifacts) == 0 {
+		return
+	}
+	s.pruneMu.Lock()
+	defer s.pruneMu.Unlock()
+	builds, err := s.store.list()
+	if err != nil {
+		s.log.Error("artifacts: history", "err", err)
+		return
+	}
+	builds = slices.DeleteFunc(builds, func(b Build) bool {
+		return b.ID == info.ID || b.Client != info.Client || b.Workspace.Path != info.Workspace.Path || len(b.Artifacts) == 0 || b.FinishedAt == nil
+	})
+	slices.SortFunc(builds, func(a, b Build) int { return b.CreatedAt.Compare(a.CreatedAt) }) // newest first
+	keep := max(s.cfg.Artifacts.KeepBuilds, 1) - 1                                            // info is one of them; at least info, also without setDefaults
+	for _, old := range builds[min(len(builds), keep):] {
+		s.dropArtifacts(old.ID)
+	}
+}
+
+// dropArtifacts removes the artifacts of a build from the build resource and from the bucket
+func (s *Server) dropArtifacts(id string) {
+	s.mu.Lock()
+	b := s.builds[id]
+	s.mu.Unlock()
+	if b != nil { // still in memory: a later save must not bring the list back
+		b.mu.Lock()
+		b.info.Artifacts = nil
+		b.saveLocked()
+		b.mu.Unlock()
+	} else if info, err := s.store.loadInfo(id); err == nil {
+		info.Artifacts = nil
+		if err := s.store.save(info); err != nil {
+			s.log.Error("artifacts: history", "build", id, "err", err)
+			return
+		}
+	}
+	s.removeArtifacts([]string{id})
 }
 
 func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {

@@ -222,7 +222,8 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
       ],
       "artifacts": {
         "bucket": "",
-        "maxBytes": 104857600
+        "maxBytes": 104857600,
+        "keepBuilds": 1
       },
       "remote": {
         "listen": ":7780",
@@ -279,6 +280,7 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`secrets[].file`|`~/.config/monobuild/app.env`|KEY=VALUE lines, # comments; mode 0600; read at each build start|
 |`artifacts.bucket`|`""`|gocloud.dev blob URL: s3://bucket?region=eu-central-1, gs://bucket, file:///dir; default: <history directory>/artifacts|
 |`artifacts.maxBytes`|`104857600`|artifacts kept per build; default 100 MiB|
+|`artifacts.keepBuilds`|`1`|builds per project whose artifacts stay; default 1, only the last build|
 |`remote.listen`|`":7780"`|TLS address for clients on other machines; default: off|
 |`remote.tlsCert`|`~/.config/monobuild/cert.pem`|certificate chain (PEM)|
 |`remote.tlsKey`|`~/.config/monobuild/key.pem`|private key (PEM)|
@@ -305,6 +307,8 @@ The web UI shows running and queued builds, the history, and for each build the 
 #### Artifacts
 
 A configuration with `artifacts` (for example `["dist/*.tar.gz", "bin/app"]`) gives files to the daemon. After the configuration succeeds and before the next stage starts, the daemon copies the regular files that match into the artifact bucket; a failed configuration keeps no artifacts. The patterns use the syntax of Go `path.Match` (`*`, `?`, `[...]`), without `**`, and must stay in the workspace. Symbolic links and directories are skipped. A pattern that matches nothing, and a file over `artifacts.maxBytes` for the build, give a line on stderr; the build does not fail. This works for builds over the socket too, so the artifacts are also on the daemon when the build directory is on your machine.
+
+By default the daemon keeps only the artifacts of the last build of a project. A project is a workspace path together with the client: the token name of a remote client, or the socket. When a build with artifacts finishes, the daemon removes the artifacts of the older builds of the same project; their build stays in the history, with an empty artifact list. A build without artifacts, for example a failed one, removes nothing. `artifacts.keepBuilds` sets how many builds keep their artifacts, the new build included. A build with `--limit` counts like any other build, so it can remove the artifacts of a full build. The builds of a watch (`mb-cli watch scm`) belong to the project of their directory.
 
 Artifacts belong to the history: they are removed together with the build after `history.days`, and with `history.disabled` no artifacts are kept. The bucket can be a directory (default), S3 (`s3://`, credentials from the AWS SDK: environment, `~/.aws` or the instance role) or Google Cloud Storage (`gs://`, credentials from Application Default Credentials). The daemon writes keys `<build id>/<path>`; a bucket that other daemons also use needs its own prefix (`?prefix=monobuild/`).
 

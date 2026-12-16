@@ -1,0 +1,8 @@
+{
+  "commands": [
+    "govulncheck -C ../.. ./...",
+    "go -C ../.. test ./...",
+    "echo \"Building mb-cli and monobuild...\""
+  ],
+  "label": "prepare"
+}

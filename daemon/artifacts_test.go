@@ -135,3 +135,36 @@ func TestArtifactsInUpload(t *testing.T) {
 		t.Fatal("the build must run on the daemon copy, not in the client directory")
 	}
 }
+
+func TestArtifactsOfLastBuilds(t *testing.T) {
+	for keep, wantKept := range map[int][]bool{0: {false, false, true}, 2: {false, true, true}} {
+		d := startDaemon(t, func(cfg *Config) { cfg.Artifacts.KeepBuilds = keep })
+		dir := d.workspace(t, `{"label": "a", "artifacts": ["out.txt"], "commands": ["date +%s%N > out.txt"]}`)
+		other := d.workspace(t, `{"label": "a", "artifacts": ["out.txt"], "commands": ["echo other > out.txt"]}`)
+		otherBuild := d.create(t, other)
+		d.events(t, otherBuild.ID)
+		var ids []string
+		for range 3 {
+			build := d.create(t, dir)
+			d.events(t, build.ID)
+			ids = append(ids, build.ID)
+		}
+		client := api.NewClient(d.socket)
+		for i, id := range ids {
+			artifacts, err := client.Artifacts(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept := len(artifacts) == 1; kept != wantKept[i] {
+				t.Errorf("keepBuilds %d, build %d: artifacts %v, want kept %v", keep, i, artifacts, wantKept[i])
+			}
+			err = client.DownloadArtifact(t.Context(), id, "out.txt", io.Discard)
+			if (err == nil) != wantKept[i] {
+				t.Errorf("keepBuilds %d, build %d: download %v", keep, i, err)
+			}
+		}
+		if artifacts, _ := client.Artifacts(t.Context(), otherBuild.ID); len(artifacts) != 1 {
+			t.Errorf("keepBuilds %d: the build of another workspace lost its artifacts", keep)
+		}
+	}
+}

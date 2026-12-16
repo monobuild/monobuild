@@ -1,8 +1,13 @@
 {
-  "commands": [
-    "govulncheck ./...",
-    "go test ./...",
-    "echo \"Building mb-cli and monobuild...\""
+  "artifacts": [
+    ".build/*"
   ],
-  "label": "prepare"
+  "commands": [
+    "echo done"
+  ],
+  "dependencies": [
+    "mb-cli",
+    "monobuild"
+  ],
+  "label": "main"
 }

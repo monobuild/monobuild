@@ -63,6 +63,9 @@ type ArtifactsConfig struct {
 	// default a directory in the history directory
 	Bucket   string `json:"bucket"`
 	MaxBytes int64  `json:"maxBytes"` // MaxBytes limits the artifacts of one build; default 100 MiB
+	// KeepBuilds is the number of builds per project (client and workspace path) whose artifacts stay; default 1,
+	// so a new build with artifacts removes those of older builds. history.days still applies.
+	KeepBuilds int `json:"keepBuilds"`
 }
 
 // SecretsConfig adds the variables of an env file to the builds of one workspace and masks their values in the output
@@ -217,9 +220,10 @@ func LoadConfig(path string) (Config, error) {
 // setDefaults fills empty values and checks the configuration
 func (cfg *Config) setDefaults() error {
 	if cfg.MaxBuilds < 0 || cfg.Timeout < 0 || cfg.MaxOutputBytes < 0 || cfg.History.Days < 0 || cfg.Uploads.Days < 0 ||
-		cfg.Uploads.MaxFileBytes < 0 || cfg.Uploads.MaxBytes < 0 || cfg.Artifacts.MaxBytes < 0 || cfg.Watch.Interval < 0 {
-		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, the uploads limits, artifacts.maxBytes and watch.interval must not be negative")
+		cfg.Uploads.MaxFileBytes < 0 || cfg.Uploads.MaxBytes < 0 || cfg.Artifacts.MaxBytes < 0 || cfg.Artifacts.KeepBuilds < 0 || cfg.Watch.Interval < 0 {
+		return errors.New("maxBuilds, timeout, maxOutputBytes, history.days, the uploads limits, artifacts.maxBytes, artifacts.keepBuilds and watch.interval must not be negative")
 	}
+	cfg.Artifacts.KeepBuilds = cmp.Or(cfg.Artifacts.KeepBuilds, 1)
 	cfg.Watch.Interval = cmp.Or(cfg.Watch.Interval, scm.DefaultInterval)
 	cfg.Artifacts.MaxBytes = cmp.Or(cfg.Artifacts.MaxBytes, 100<<20)
 	cfg.History.Days = cmp.Or(cfg.History.Days, 7)

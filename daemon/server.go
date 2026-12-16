@@ -53,6 +53,7 @@ type Server struct {
 	remoteURL    string
 	uploads      *uploads          // uploads keeps uploaded workspaces; nil until Serve opens it
 	artifacts    *blob.Bucket      // artifacts keeps the artifacts; nil without history
+	pruneMu      sync.Mutex        // pruneMu allows one removal of old artifacts at a time
 	tokens       map[string]string // tokens maps token hashes to names; set with the remote listener
 	sessions     *sessions         // sessions are the web UI logins on the remote and the Tailscale listener
 	oidc         *oidcProvider     // oidc is the OpenID Connect login of the web UI; nil without web.oidc
@@ -426,7 +427,9 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	}
 	b.setSecrets(secretValues)
 	mb.Prepare = s.prepare(b, secretEnv)
-	b.finish(mb.RunContext(ctx))
+	err = mb.RunContext(ctx)
+	s.pruneArtifacts(b.snapshot()) // before finish: a client that sees the end sees the remaining artifacts
+	b.finish(err)
 }
 
 // enqueueLocked registers a build that has to wait; of two waiting builds with the same options,
