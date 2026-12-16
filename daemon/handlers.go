@@ -336,6 +336,17 @@ func parseListQuery(values url.Values) (listQuery, map[string]FieldError) {
 
 // page returns the builds that match the query, newest first
 func (s *Server) page(query listQuery) BuildList {
+	builds := s.matching(query)
+	list := BuildList{Items: builds}
+	if len(builds) > query.limit {
+		list.Items = builds[:query.limit]
+		list.NextBefore = list.Items[query.limit-1].CreatedAt.Format(time.RFC3339Nano)
+	}
+	return list
+}
+
+// matching returns the builds in memory and in the history that match the query, newest first, without the limit
+func (s *Server) matching(query listQuery) []Build {
 	s.mu.Lock()
 	builds := make([]Build, 0, len(s.builds))
 	inMemory := make(map[string]bool, len(s.builds))
@@ -362,13 +373,7 @@ func (s *Server) page(query listQuery) BuildList {
 			(!query.before.IsZero() && !b.CreatedAt.Before(query.before))
 	})
 	slices.SortFunc(builds, func(a, b Build) int { return b.CreatedAt.Compare(a.CreatedAt) })
-
-	list := BuildList{Items: builds}
-	if len(builds) > query.limit {
-		list.Items = builds[:query.limit]
-		list.NextBefore = list.Items[query.limit-1].CreatedAt.Format(time.RFC3339Nano)
-	}
-	return list
+	return builds
 }
 
 // lookup returns the build of the path id or writes a 404 problem

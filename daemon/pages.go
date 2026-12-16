@@ -35,7 +35,18 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"datetime": formatTime,
 	"duration": formatDuration,
 	"bytes":    api.FormatBytes,
-	"query":    url.QueryEscape,
+	"artifactBytes": func(artifacts []Artifact) int64 {
+		var n int64
+		for _, a := range artifacts {
+			n += a.Size
+		}
+		return n
+	},
+	"query": url.QueryEscape,
+	"add":   func(a, b int) int { return a + b },
+	"pageLink": func(v overviewView, page int, label string) pageLinkView {
+		return pageLinkView{Page: v.Link("/", page), Fragment: v.Link("/fragments/history", page), Label: label}
+	},
 }).ParseFS(templateFiles, "web/templates/*.html"))
 
 const historyPageSize = 50
@@ -43,35 +54,45 @@ const historyPageSize = 50
 // overviewView is the data of the overview page and its fragments
 type overviewView struct {
 	Running        []Build
-	History        []Build
-	HistoryLimit   int  // HistoryLimit is the number of history rows shown
-	NextLimit      int  // NextLimit is the number of rows after "show more"; equal to HistoryLimit at the maximum
-	HasMore        bool // HasMore is set if there are more history rows
-	Days           int  // Days is the history length; 0 if the history is off
+	History        []Build // History is one page of finished builds, newest first
+	Page, Pages    int     // Page is the shown history page, from 1; Pages is the number of pages, at least 1
+	Days           int     // Days is the history length; 0 if the history is off
 	Version, Title string
 	User           string // User is the token name of a remote session; empty on the local web listener
 }
 
 func (s *Server) overview(r *http.Request) overviewView {
-	limit := historyPageSize
-	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= maxPageSize {
-		limit = n
+	history := s.matching(listQuery{statuses: []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded}})
+	pages := max(1, (len(history)+historyPageSize-1)/historyPageSize)
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || page < 1 {
+		page = 1
 	}
-	history := s.page(listQuery{statuses: []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusSuperseded}, limit: limit})
+	page = min(page, pages) // a page that the history removed shows the last page
+	start := (page - 1) * historyPageSize
 	view := overviewView{
-		Running:      s.page(listQuery{statuses: []Status{StatusQueued, StatusRunning}, limit: maxPageSize}).Items,
-		History:      history.Items,
-		HistoryLimit: limit,
-		NextLimit:    min(limit+historyPageSize, maxPageSize),
-		HasMore:      history.NextBefore != "",
-		Version:      s.version,
-		Title:        "Builds",
+		Running: s.page(listQuery{statuses: []Status{StatusQueued, StatusRunning}, limit: maxPageSize}).Items,
+		History: history[start:min(start+historyPageSize, len(history))],
+		Page:    page,
+		Pages:   pages,
+		Version: s.version,
+		Title:   "Builds",
 	}
 	view.User, _ = clientName(r.Context())
 	if s.store != nil {
 		view.Days = s.cfg.History.Days
 	}
 	return view
+}
+
+// Link is the address of a history page
+func (v overviewView) Link(path string, page int) string {
+	return path + "?page=" + strconv.Itoa(page)
+}
+
+// pageLinkView is the data of a pager link
+type pageLinkView struct {
+	Page, Fragment, Label string
 }
 
 func (s *Server) overviewPage(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
 {{define "overview"}}{{template "page-start" .}}
 <h1 class="headline">Builds</h1>
 {{template "running" .}}
-{{template "history" .}}
+{{template "history-card" .}}
 {{template "page-end" .}}{{end}}
 
 {{define "running"}}
@@ -12,27 +12,39 @@
 </section>
 {{end}}
 
-{{define "history"}}
-<section id="history" class="card" hx-get="/fragments/history?limit={{.HistoryLimit}}" hx-trigger="every 5s" hx-swap="outerHTML">
+{{define "history-card"}}
+<section class="card">
 <p class="kicker">{{if .Days}}Last {{.Days}} days{{else}}Last 10 minutes, the history is off{{end}}</p>
 <h2 class="title">History</h2>
-{{if .History}}{{template "build-table" .History}}{{else}}<p class="empty">No finished builds.</p>{{end}}
-{{if and .HasMore (eq .NextLimit .HistoryLimit)}}<p class="hint">The newest {{.HistoryLimit}} builds are shown.</p>
-{{else if .HasMore}}<button type="button" class="button" hx-get="/fragments/history?limit={{.NextLimit}}" hx-target="#history" hx-swap="outerHTML">Show more</button>{{end}}
+{{template "history" .}}
 </section>
 {{end}}
+
+{{define "history"}}
+<div id="history" hx-get="{{.Link "/fragments/history" .Page}}" hx-trigger="every 5s" hx-swap="outerHTML">
+{{if .History}}{{template "build-table" .History}}{{else}}<p class="empty">No finished builds.</p>{{end}}
+{{if gt .Pages 1}}<nav class="pager" aria-label="History pages">
+{{if gt .Page 1}}{{template "page-link" (pageLink . (add .Page -1) "Newer")}}{{end}}
+<span class="meta">Page {{.Page}} of {{.Pages}}</span>
+{{if lt .Page .Pages}}{{template "page-link" (pageLink . (add .Page 1) "Older")}}{{end}}
+</nav>{{end}}
+</div>
+{{end}}
+
+{{define "page-link"}}<a class="button" href="{{.Page}}" hx-get="{{.Fragment}}" hx-target="#history" hx-swap="outerHTML" hx-push-url="{{.Page}}">{{.Label}}</a>{{end}}
 
 {{define "build-table"}}
 <div class="table-scroll">
 <table class="builds">
-<thead><tr><th scope="col">Status</th><th scope="col">Workspace</th><th scope="col">Limit</th><th scope="col">Created</th><th scope="col">Duration</th></tr></thead>
+<thead><tr><th scope="col">Status</th><th scope="col">Workspace</th><th scope="col">Limit</th><th scope="col">Created</th><th scope="col">Duration</th><th scope="col">Artifacts</th></tr></thead>
 <tbody>
-{{range .}}<tr>
+{{range $b := .}}<tr>
 <td>{{template "status" .Status}}</td>
 <td>{{with .Client}}<span class="meta">{{.}}:</span> {{end}}<a href="/builds/{{.ID}}">{{.Workspace.Path}}</a></td>
 <td class="mono">{{.Limit}}</td>
 <td class="mono">{{datetime .CreatedAt}}</td>
 <td class="mono">{{duration .StartedAt .FinishedAt}}</td>
+<td>{{with .Artifacts}}<a href="/builds/{{$b.ID}}#artifacts" class="mono">{{len .}} {{if eq (len .) 1}}file{{else}}files{{end}} · {{bytes (artifactBytes .)}}</a>{{else}}<span class="meta">none</span>{{end}}</td>
 </tr>{{end}}
 </tbody>
 </table>

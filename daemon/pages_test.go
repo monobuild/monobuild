@@ -128,22 +128,36 @@ func TestStaticFilesRevalidate(t *testing.T) {
 	}
 }
 
-func TestHistoryAtMaximum(t *testing.T) {
-	d, web := startWeb(t)
-	for range 2 {
-		d.events(t, d.create(t, d.workspace(t, `{"label": "a"}`)).ID)
-	}
-	_, body := webBody(t, web+"/fragments/history?limit=1")
-	if !strings.Contains(body, "Show more") || !strings.Contains(body, "limit=51") {
-		t.Fatalf("show more missing:\n%s", body)
-	}
+func TestHistoryPages(t *testing.T) {
 	var buf strings.Builder
-	view := overviewView{History: []Build{{ID: "X"}}, HasMore: true, HistoryLimit: maxPageSize, NextLimit: maxPageSize}
+	view := overviewView{History: []Build{{ID: "X"}}, Page: 2, Pages: 3}
 	if err := pages.ExecuteTemplate(&buf, "history", view); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(buf.String(), "Show more") || !strings.Contains(buf.String(), "newest 500 builds") {
-		t.Fatalf("at maximum:\n%s", buf.String())
+	for _, want := range []string{`hx-get="/fragments/history?page=2"`, `href="/?page=1"`, "Newer", "Page 2 of 3", `href="/?page=3"`, "Older"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("page 2 of 3 misses %q:\n%s", want, buf.String())
+		}
+	}
+	buf.Reset()
+	if err := pages.ExecuteTemplate(&buf, "history", overviewView{History: []Build{{ID: "X"}}, Page: 1, Pages: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "pager") {
+		t.Errorf("one page has a pager:\n%s", buf.String())
+	}
+
+	d, web := startWeb(t)
+	plain := d.create(t, d.workspace(t, `{"label": "a"}`))
+	d.events(t, plain.ID)
+	withArtifact := d.create(t, d.workspace(t, `{"label": "a", "artifacts": ["out.txt"], "commands": ["echo x > out.txt"]}`))
+	d.events(t, withArtifact.ID)
+	_, body := webBody(t, web+"/fragments/history?page=9") // after the last page: the last page
+	if !strings.Contains(body, plain.ID) || !strings.Contains(body, withArtifact.ID) {
+		t.Fatalf("page after the last page:\n%s", body)
+	}
+	if !strings.Contains(body, `href="/builds/`+withArtifact.ID+`#artifacts" class="mono">1 file · 2 bytes</a>`) || !strings.Contains(body, `<span class="meta">none</span>`) {
+		t.Fatalf("artifacts column:\n%s", body)
 	}
 }
 
@@ -160,3 +174,4 @@ func TestOutputEmpty(t *testing.T) {
 		t.Fatalf("hint shown for a configuration with output:\n%s", body)
 	}
 }
+

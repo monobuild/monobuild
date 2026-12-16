@@ -81,7 +81,7 @@ main.container { padding-block: var(--space-8) var(--space-16); display: grid; g
 }
 .button:hover { background: var(--surface-alt); }
 a.button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-#history .button { margin-top: var(--space-4); }
+.pager { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
 
 /* Status badges: always text plus color */
 .badge {
