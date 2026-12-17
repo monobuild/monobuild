@@ -60,6 +60,7 @@ type Server struct {
 	tailscale    *tsnet.Server     // tailscale is the node of the Tailscale listener; nil without it
 	tailscaleURL string            // tailscaleURL is the web UI on the tailnet; set with the Tailscale listener
 	roles        map[string]string // roles maps token names to roles; set with the remote listener
+	workers      []*worker         // workers run the configurations; empty: this daemon runs them
 
 	ctx     context.Context // ctx is the parent of all builds; cancelled at shutdown
 	running sync.WaitGroup  // running counts the build goroutines
@@ -139,6 +140,9 @@ func (s *Server) Serve(ctx context.Context) error {
 		defer s.artifacts.Close()
 	}
 
+	if err := s.openWorkers(); err != nil {
+		return err
+	}
 	uploads, err := newUploads(s.cfg.Uploads.Directory, s.cfg.Uploads.Days, s.cfg.Uploads.MaxBytes)
 	if err != nil {
 		return err
@@ -385,7 +389,7 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	}
 	defer release()
 
-	if b.info.Workspace.Type == WorkspaceUpload { // the graph came from the markers; now the files are needed
+	if b.info.Workspace.Type == WorkspaceUpload && len(s.workers) == 0 { // the graph came from the markers; now the files are needed
 		if mb, err = s.syncUpload(b); err != nil {
 			b.finish(err)
 			return
@@ -400,6 +404,12 @@ func (s *Server) run(b *build, mb *monobuild.MonoBuild) {
 	defer stdin.Close()
 
 	b.start()
+	if len(s.workers) > 0 {
+		err = s.runOnWorkers(ctx, b, mb)
+		s.pruneArtifacts(b.snapshot())
+		b.finish(err)
+		return
+	}
 	mb.Stdin = stdin
 	mb.Output = func(c *monobuild.BuildConfiguration) (io.Writer, io.Writer) {
 		return streamWriter{b, c.Label, "stdout"}, streamWriter{b, c.Label, "stderr"}
@@ -585,6 +595,12 @@ func (s *Server) newMonoBuild(path string, request BuildRequest) (*monobuild.Mon
 	mb.Labels = monobuild.HostLabels(s.cfg.Labels...)
 	mb.SkipUnmet = request.SkipUnmet
 	mb.SkipDependencies = request.SkipDependencies
+	if len(s.workers) > 0 {
+		var err error
+		if mb.Hosts, err = s.workerHosts(); err != nil {
+			return nil, err
+		}
+	}
 	if err := mb.LoadConfigurations(); err != nil {
 		return nil, err
 	}

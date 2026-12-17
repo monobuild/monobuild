@@ -56,6 +56,8 @@ type Config struct {
 	Uploads        UploadsConfig     `json:"uploads"`
 	Secrets        []SecretsConfig   `json:"secrets"`
 	Artifacts      ArtifactsConfig   `json:"artifacts"`
+	// Workers are the daemons that run the configurations of the builds; with workers this daemon runs no commands
+	Workers []api.Endpoint `json:"workers"`
 }
 
 // ArtifactsConfig configures where the daemon keeps artifacts; they need the history, which lists and removes them
@@ -281,6 +283,17 @@ func (cfg *Config) setDefaults() error {
 			return fmt.Errorf("secrets[%d]: path and file must be set", i)
 		}
 		cfg.Secrets[i].File = files.ExpandHome(secrets.File, home)
+	}
+	for i, w := range cfg.Workers {
+		switch {
+		case w.Address == "":
+			return fmt.Errorf("workers[%d]: address must be set", i)
+		case w.Remote() && w.TokenFile == "":
+			return fmt.Errorf("workers[%d]: a remote worker needs tokenFile", i)
+		case cfg.History.Disabled:
+			return errors.New("workers need the history: the artifacts of a configuration go to the workers of its dependents")
+		}
+		cfg.Workers[i] = api.Endpoint{Address: files.ExpandHome(w.Address, home), CA: files.ExpandHome(w.CA, home), TokenFile: files.ExpandHome(w.TokenFile, home)}
 	}
 	if len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = []string{home}

@@ -26,7 +26,7 @@
 {{range .Columns}}<text class="column-label" x="{{.X}}" y="20">{{.Label}}</text>
 {{end}}{{range .Edges}}<path class="edge" d="{{.}}"/>
 {{end}}{{$w := .NodeWidth}}{{$h := .NodeHeight}}{{range .Nodes}}<a href="{{.Href}}" class="node status-{{.Status}}{{if .Selected}} selected{{end}}" aria-label="{{.Full}}: {{.Status}}">
-<title>{{.Full}} ({{.Status}}){{with .Error}}: {{.}}{{end}}</title>
+<title>{{.Full}} ({{.Status}}){{with .Worker}} on {{.}}{{end}}{{with .Error}}: {{.}}{{end}}</title>
 <rect x="{{.X}}" y="{{.Y}}" width="{{$w}}" height="{{$h}}" rx="10"/>
 <text class="node-label" x="{{.TextX}}" y="{{.LabelY}}">{{.Label}}</text>
 <text class="node-status" x="{{.TextX}}" y="{{.StatusY}}">{{.Status}}</text>

@@ -63,6 +63,10 @@ func ServiceStatus(configPath string) error {
 	}
 	fmt.Printf("daemon: version %s, web UI %s, remote clients %s, tailnet web UI %s\n",
 		info.Version, cmp.Or(info.WebURL, "off"), cmp.Or(info.RemoteURL, "off"), cmp.Or(info.TailscaleURL, "off"))
-	fmt.Println("labels:", strings.Join(info.Labels, ", "))
+	if info.Coordinator {
+		fmt.Printf("coordinator: the workers run the builds (%d in the configuration)\n", len(cfg.Workers))
+	} else {
+		fmt.Println("labels:", strings.Join(info.Labels, ", "))
+	}
 	return err
 }

@@ -285,3 +285,29 @@ func matchSegments(pattern, name []string) bool {
 	}
 	return len(name) == 0
 }
+
+// copyArtifact copies an artifact of the build id on a worker into the artifacts of b
+func (s *Server) copyArtifact(ctx context.Context, b *build, client *Client, id string, a Artifact, configuration string) error {
+	if !b.reserveArtifact(a.Path, a.Size, s.cfg.Artifacts.MaxBytes) {
+		return errArtifactLimit
+	}
+	w, err := s.artifacts.NewWriter(ctx, artifactKey(b.info.ID, a.Path), &blob.WriterOptions{ContentType: "application/octet-stream"})
+	if err != nil {
+		return err
+	}
+	sum := sha256.New()
+	err = client.DownloadArtifact(ctx, id, a.Path, io.MultiWriter(w, sum))
+	if err == nil && hex.EncodeToString(sum.Sum(nil)) != a.SHA256 {
+		err = errors.New("the content does not match the hash")
+	}
+	if err != nil {
+		_ = w.Close()
+		_ = s.artifacts.Delete(ctx, artifactKey(b.info.ID, a.Path))
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	b.addArtifact(Artifact{Path: a.Path, Configuration: configuration, Size: a.Size, SHA256: a.SHA256, Executable: a.Executable})
+	return nil
+}

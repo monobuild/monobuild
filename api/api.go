@@ -152,6 +152,7 @@ type Configuration struct {
 	FinishedAt      *time.Time          `json:"finishedAt,omitempty"`
 	Error           string              `json:"error,omitempty"`
 	OutputTruncated bool                `json:"outputTruncated,omitempty"` // OutputTruncated is set when the output reached the limit
+	Worker          string              `json:"worker,omitempty"`          // Worker is the address of the worker that runs the configuration, on a coordinator
 }
 
 // BuildList is a page of the build collection, newest first
@@ -201,6 +202,8 @@ type Info struct {
 	MaxBuilds int      `json:"maxBuilds"` // MaxBuilds is the number of builds that run at the same time
 	Running   int      `json:"running"`   // Running is the number of builds that run now
 	Queued    int      `json:"queued"`    // Queued is the number of builds that wait for their workspace or a slot
+	// Coordinator is set if the daemon sends the configurations to workers; then it reports no labels
+	Coordinator bool `json:"coordinator,omitempty"`
 }
 
 // Problem is an RFC 9457 error response

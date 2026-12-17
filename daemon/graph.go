@@ -53,6 +53,7 @@ type graphNode struct {
 	Full     string // Full is the complete label
 	Status   ConfigurationStatus
 	Error    string
+	Worker   string // Worker is the address of the worker of the configuration, on a coordinator
 	Href     string
 	Selected bool
 }
@@ -69,7 +70,7 @@ func layoutGraph(info Build, selected string) graphView {
 			y := graphPadding + columnHeader + row*(nodeHeight+rowGap)
 			position[c.Label] = [2]int{x, y}
 			view.Nodes = append(view.Nodes, graphNode{
-				X: x, Y: y, TextX: x + 12, LabelY: y + 23, StatusY: y + 42, Label: shorten(c.Label), Full: c.Label, Status: c.Status, Error: c.Error,
+				X: x, Y: y, TextX: x + 12, LabelY: y + 23, StatusY: y + 42, Label: shorten(c.Label), Full: c.Label, Status: c.Status, Error: c.Error, Worker: c.Worker,
 				Href:     "/builds/" + info.ID + "?configuration=" + url.QueryEscape(c.Label) + "#output",
 				Selected: c.Label == selected,
 			})

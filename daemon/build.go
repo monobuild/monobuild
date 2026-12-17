@@ -214,6 +214,16 @@ func (b *build) addArtifact(a Artifact) {
 	b.saveLocked()
 }
 
+// setWorker records the worker of a configuration
+func (b *build) setWorker(configuration, address string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c := configurationOf(&b.info, configuration); c != nil {
+		c.Worker = address
+		b.saveLocked()
+	}
+}
+
 // setSecrets hides the values in all later output
 func (b *build) setSecrets(values []string) {
 	b.mu.Lock()

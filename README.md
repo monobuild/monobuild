@@ -237,7 +237,14 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
             "sha256": "3f1c..."
           }
         ]
-      }
+      },
+      "workers": [
+        {
+          "address": "https://linux-1:7780",
+          "ca": "~/.config/monobuild/linux-1.pem",
+          "tokenFile": "~/.config/monobuild/linux-1.token"
+        }
+      ]
     }
 
 |Field|Example|Description|
@@ -289,6 +296,10 @@ The configuration is JSON. It is read from `--daemon-config`, `MONOBUILD_SERVER_
 |`remote.tokens[].name`|`"laptop"`|name of the client; the history shows it|
 |`remote.tokens[].role`|`build`|read, build (default) or admin|
 |`remote.tokens[].sha256`|`3f1c...`|the hash of the token; the daemon keeps only the hash|
+|`workers`||daemons that run the configurations; with workers, this daemon is a coordinator and runs no commands (see [Workers](#workers)); default: none|
+|`workers[].address`|`https://linux-1:7780`|socket path or https URL of the worker; must be set|
+|`workers[].ca`|`~/.config/monobuild/linux-1.pem`|PEM file of the certificate authority of the worker; default: the system roots|
+|`workers[].tokenFile`|`~/.config/monobuild/linux-1.token`|a token of the worker with the role build, mode 0600; must be set for an https address|
 
 The configuration was YAML (`daemon.yaml`) before. `monobuild migrate` converts `<user config dir>/monobuild/daemon.yaml`, or the YAML file in `--daemon-config`, into a `.json` file next to it; it never overwrites a JSON file and keeps the YAML file. Comments are lost. If only `daemon.yaml` is there, the daemon stops with an error that names the command, so an old configuration is not ignored. A service that you installed with `--daemon-config .../daemon.yaml` still names the old file: run `monobuild install --daemon-config .../daemon.json` again. Like `mb-cli migrate`, this command is removed in a later release.
 
@@ -330,7 +341,7 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them (see [Planned enhancements](#planned-enhancements)).
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size, SHA-256 and `executable` of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace), `GET /v1/daemon` (with `labels`, the labels of the daemon host, and `maxBuilds`, `running` and `queued`, the load of the daemon), and the watches: `POST /v1/watches` (a build request with a `localPath` workspace; `201`, or `200` when it replaces the watch of the same directory), `GET /v1/watches`, `GET /v1/watches/{id}` (with `commit`, the HEAD seen last, `lastBuild` and `error`, why the last new commit got no build) and `DELETE /v1/watches/{id}`. Only clients on the socket can use watches; a remote client gets `403` with the code `WATCH_NOT_ALLOWED`. A directory that is not a git repository with a commit gets `422` with the code `NOT_A_GIT_REPOSITORY`, an unknown watch `404` with `WATCH_NOT_FOUND`. A build of a watch has the workspace type `commit` with `commit`; it does not wait for the builds of the directory itself, because it shares no files with them. A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build request with `"skipDependencies": true` and `limit` runs only that configuration: its dependencies are skipped, as if they ran before (a coordinator sends configurations this way). `secrets`, an object of strings, adds variables after the `secrets` of the daemon configuration, and the daemon masks their values in the output; the build resource and the history never have them, and a watch cannot have them. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size, SHA-256 and `executable` of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace), `GET /v1/daemon` (with `labels`, the labels of the daemon host, and `maxBuilds`, `running` and `queued`, the load of the daemon), and the watches: `POST /v1/watches` (a build request with a `localPath` workspace; `201`, or `200` when it replaces the watch of the same directory), `GET /v1/watches`, `GET /v1/watches/{id}` (with `commit`, the HEAD seen last, `lastBuild` and `error`, why the last new commit got no build) and `DELETE /v1/watches/{id}`. Only clients on the socket can use watches; a remote client gets `403` with the code `WATCH_NOT_ALLOWED`. A directory that is not a git repository with a commit gets `422` with the code `NOT_A_GIT_REPOSITORY`, an unknown watch `404` with `WATCH_NOT_FOUND`. A build of a watch has the workspace type `commit` with `commit`; it does not wait for the builds of the directory itself, because it shares no files with them. A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build request with `"skipDependencies": true` and `limit` runs only that configuration: its dependencies are skipped, as if they ran before (a coordinator sends configurations this way). `secrets`, an object of strings, adds variables after the `secrets` of the daemon configuration, and the daemon masks their values in the output; the build resource and the history never have them, and a watch cannot have them. A coordinator answers a build with `503` and the code `WORKERS_UNAVAILABLE` if no worker answers; in `GET /v1/daemon` it has `"coordinator": true` and no `labels`, and each configuration of its builds has `worker`, the address of its worker. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
 
 #### Several daemons
 
@@ -353,6 +364,28 @@ The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` 
 With `--daemon` and without `--daemon-address` (or `MONOBUILD_CLI_DAEMON_ADDRESS`), `mb-cli` asks all daemons of the list at the same time. It leaves out a daemon that does not answer in 10 seconds, has an incompatible version, or lacks a label that the build requires. Of the others, it takes the one with the fewest waiting builds (running and queued builds minus `maxBuilds`); on a tie, the first one in the list. With `--skip-unmet`, a daemon that can run more configurations wins first. If no daemon is left, the error names the reason for each one. A build runs on one daemon; it is not split across daemons. Without the file, or with an empty list, `--daemon` uses the default socket, as before.
 
 The other commands use the list too: `watch scm` with `--daemon` chooses one daemon when it starts, `watch scm stop` uses the first daemon on this machine (a socket), and `artifact get` asks one daemon after the other for the build.
+
+#### Workers
+
+A daemon with `workers` is a coordinator. It runs no build commands itself: it sends each configuration of a build to a worker, a normal daemon whose labels match the `requires` of the configuration. For example, the Go parts go to a Linux worker and the iOS app to a Mac. The clients, the history, the web UI and `mb-cli artifact get` stay on the coordinator. The graph of a build shows the worker of each configuration, and the output of a configuration starts with the worker and its build id there.
+
+The fields of a worker are the same as in `client.json` (see [Several daemons](#several-daemons)). The address must be set: a socket for a worker on the same machine, or the https URL of a remote listener. On each remote worker, create a token with `monobuild token coordinator` (role `build`) and put it into the `tokenFile` of the coordinator.
+
+A build runs in these steps:
+
+1. When the build arrives, the coordinator asks all workers for their labels, at the same time, for at most 10 seconds. It leaves out a worker that does not answer, has an incompatible version, or is a coordinator itself. If no worker is left, the build gets `503` with the code `WORKERS_UNAVAILABLE`. A configuration that no worker can run is unmet, as on one daemon (`UNMET_REQUIREMENTS`, or `--skip-unmet`).
+2. The stages run as before. For each configuration, the coordinator chooses a worker with all labels of the configuration: first the worker that ran the most of its dependencies in this build, because their files are there; then the worker with the fewest waiting builds; then the first one in the list.
+3. The coordinator uploads the workspace to the worker, as a remote client does: only the files that the worker does not have. It adds the artifacts of all dependencies, direct and indirect, that ran on other workers, at their paths. The worker runs only this configuration (`skipDependencies`).
+4. When the configuration succeeds, the coordinator copies its artifacts from the worker into its own artifacts.
+
+Files that a configuration makes get to a dependent configuration on another worker only as artifacts. Put all files that dependents need into `artifacts` (`**` helps for folders). On the same worker all files are there, as in a build on one daemon. So a missing artifact shows only when the scheduler puts the two configurations on different workers.
+
+- **Environment:** the commands get the environment of the worker: its `environment`, its mise, and `CI=true`. The `environment` and `mise` settings of the coordinator are not used.
+- **Secrets:** the coordinator reads its `secrets` as before and sends the values with each job, over the socket or TLS. The worker adds them after its own secrets and masks them; its history does not keep them. Configure secrets only on the coordinator.
+- **Workspaces on a worker:** a worker keeps one upload directory per coordinator token and workspace. The path of a workspace from a remote client starts with the token name of the client (`laptop:/Users/me/app`), so two clients with the same path do not share a directory.
+- **Failure:** if a worker cannot be reached, the connection breaks, or the worker cancels the job (for example at its shutdown), the coordinator cancels the job there and tries one other worker with the labels, one time. A failed command never runs again. A worker that restarts marks its running builds as failed; the coordinator does not try such a job again.
+- **Limits:** workers need the history of the coordinator, because the artifacts are part of it. The coordinator runs no commands: to build on its machine too, run a second daemon there as a worker, with its own `--daemon-config` (socket, history and uploads). A worker must not have workers.
+- **Risk:** the coordinator keeps a token for each worker. Whoever controls the coordinator can run commands on all workers.
 
 ### Parallelism
 
@@ -392,7 +425,7 @@ See the monobuild utility for an example how to consume this library.
 
 Not developed yet:
 
-- **Builds across several hosts.** One build would send each configuration to a daemon whose labels match its `requires`, for example the Go parts to Linux and the iOS app to a Mac. Choosing the daemon is the easy part; the outputs of a configuration must reach the hosts of the configurations that depend on it. The artifact storage could carry them. Open decisions: how a client knows the daemons, scheduling and retries when a host is busy or fails, and caching between hosts. The `requires` field and the labels stay as they are.
+- **Workers that connect out.** Now the coordinator connects to each worker, so a worker needs a listener that the coordinator can reach. Workers could instead connect to the coordinator and wait for jobs, for workers behind NAT without a tailnet. The scheduler stays; only the transport changes.
 - **Build containers.** The daemon would run the commands of a build in a container, so that builds are isolated from the daemon machine and from each other, and the disk space and memory of a build can be limited. Open decisions: the container runtime (Docker or Podman, rootless), where the image comes from (daemon configuration or marker), which folders are mounted (the workspace, caches), and whether a build has network access.
 
 ## History
@@ -407,6 +440,7 @@ Not developed yet:
 ||Build daemon on a Unix socket, as a user service (launchd, systemd); one build at a time per directory, a newer queued build replaces an older one; history of builds and output|
 ||Remote clients over TLS 1.3 with tokens and roles; the client uploads only changed files; `.monobuildignore` and safe symbolic links|
 ||Several daemons: `mb-cli` chooses one for each build from `client.json`, by labels and load|
+||Workers: a daemon with `workers` sends each configuration to a worker with its labels; artifacts carry the files to the dependents|
 ||Web UI: local, on the remote listener with a login, and on a tailnet with OpenID Connect|
 ||Artifacts: marker field `artifacts` (with `**`), storage in a directory, S3 or GCS, download with `mb-cli artifact get` and in the web UI|
 ||Secrets per project for remote builds, masked in all output|

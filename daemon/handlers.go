@@ -56,6 +56,9 @@ func (s *Server) routes() http.Handler {
 
 func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
 	info := Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, Labels: monobuild.HostLabels(s.cfg.Labels...), MaxBuilds: s.cfg.MaxBuilds}
+	if len(s.workers) > 0 { // the workers check the labels; a client must not refuse a build for the labels of this host
+		info.Labels, info.Coordinator = nil, true
+	}
 	s.mu.Lock()
 	info.TailscaleURL = s.tailscaleURL // set later: the Tailscale listener starts in the background
 	for _, b := range s.builds {
@@ -114,6 +117,10 @@ func (s *Server) createBuild(w http.ResponseWriter, r *http.Request) {
 	var unmet *monobuild.UnmetError
 	if errors.As(err, &unmet) {
 		writeProblem(w, r, http.StatusUnprocessableEntity, "UNMET_REQUIREMENTS", err.Error()+"; set skipUnmet to skip them", nil)
+		return
+	}
+	if errors.Is(err, errNoWorkers) {
+		writeProblem(w, r, http.StatusServiceUnavailable, "WORKERS_UNAVAILABLE", err.Error(), nil)
 		return
 	}
 	if err != nil {
