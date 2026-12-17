@@ -50,6 +50,9 @@ type (
 		Labels    []string // Labels are the labels of this host; NewMonoBuild sets HostLabels()
 		SkipUnmet bool     // SkipUnmet skips the configurations whose requirements this host does not meet, instead of an error in Setup
 
+		// SkipDependencies limits Setup to the limit configuration itself: its dependencies are skipped, as if they ran before
+		SkipDependencies bool
+
 		Stdin  io.Reader // Stdin is the input of the commands; nil means os.Stdin; use an *os.File (os.DevNull for no input): all commands share it
 		Stdout io.Writer // Stdout receives the output of the commands; nil means os.Stdout; parallel configurations write at the same time
 		Stderr io.Writer // Stderr receives the errors of the commands; nil means os.Stderr; parallel configurations write at the same time
@@ -143,7 +146,10 @@ func (c *MonoBuild) Setup(limitTo string) error {
 	for _, cfg := range c.configurations {
 		cfg.skip = limitTo != ""
 	}
-	if limitTo != "" {
+	switch {
+	case limitTo != "" && c.SkipDependencies:
+		c.configurations[limitTo].skip = false
+	case limitTo != "":
 		c.enable(limitTo)
 	}
 	if err := c.checkRequirements(); err != nil {

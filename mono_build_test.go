@@ -63,6 +63,19 @@ func TestSetupResetsLimit(t *testing.T) {
 	}
 }
 
+func TestSetupSkipDependencies(t *testing.T) {
+	c := NewMonoBuild(".")
+	_ = c.AddBuildConfiguration(&BuildConfiguration{Label: "a", Requires: []string{"missing"}})
+	_ = c.AddBuildConfiguration(&BuildConfiguration{Label: "b", Dependencies: []string{"a"}})
+	c.SkipDependencies = true
+	if err := c.Setup("b"); err != nil {
+		t.Fatal(err) // a is skipped, so its missing label does not count
+	}
+	if !c.configurations["a"].skip || c.configurations["b"].skip {
+		t.Fatal("only b must run")
+	}
+}
+
 func TestSetupUnknownLimit(t *testing.T) {
 	c := NewMonoBuild(".")
 	_ = c.AddBuildConfiguration(&BuildConfiguration{Label: "a"})

@@ -54,6 +54,11 @@ func (s *Server) createWatch(w http.ResponseWriter, r *http.Request) {
 			map[string]FieldError{"workspace.type": {Value: request.Workspace.Type, Error: "must be " + WorkspaceLocalPath}})
 		return
 	}
+	if len(request.Secrets) > 0 { // a watch keeps its request in memory and in each build
+		writeProblem(w, r, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "the request has invalid fields",
+			map[string]FieldError{"secrets": {Value: len(request.Secrets), Error: "a watch cannot have secrets"}})
+		return
+	}
 	path, ok := s.localPath(w, r, request.Workspace.Path)
 	if !ok {
 		return

@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -43,6 +44,12 @@ func (s *Server) secretsFor(b *build) (env, values []string, err error) {
 			return nil, nil, fmt.Errorf("secrets: %w", err)
 		}
 		env, values = append(env, e...), append(values, v...)
+	}
+	for _, key := range slices.Sorted(maps.Keys(b.secrets)) { // after the files: the secrets of the request win
+		env = append(env, key+"="+b.secrets[key])
+		if b.secrets[key] != "" {
+			values = append(values, b.secrets[key])
+		}
 	}
 	return env, values, nil
 }

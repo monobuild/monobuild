@@ -42,6 +42,7 @@ type Artifact struct {
 	Configuration string `json:"configuration"`
 	Size          int64  `json:"size"`
 	SHA256        string `json:"sha256"`
+	Executable    bool   `json:"executable,omitempty"`
 }
 
 // ArtifactList is the response of GET /v1/builds/{id}/artifacts
@@ -65,6 +66,10 @@ type BuildRequest struct {
 	DisableParallelism bool      `json:"disableParallelism,omitempty"` // DisableParallelism runs all configurations one after the other
 	MarkerName         string    `json:"markerName,omitempty"`         // MarkerName is the name of the marker files; default .MONOBUILD
 	SkipUnmet          bool      `json:"skipUnmet,omitempty"`          // SkipUnmet skips configurations whose required labels the daemon lacks; default: the build is refused
+	// SkipDependencies runs only the Limit configuration, without its dependencies; a coordinator sends one configuration this way
+	SkipDependencies bool `json:"skipDependencies,omitempty"`
+	// Secrets are variables that the daemon adds after its own secrets and masks in the output; the build resource never has them
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 // ClientVersionHeader carries the version of the client; the daemon accepts a build only from a client with the same major version

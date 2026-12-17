@@ -51,6 +51,7 @@ type build struct {
 	artifactBytes int64                // artifactBytes are the reserved bytes of artifacts
 	artifactNames map[string]bool      // artifactNames are the kept artifacts, so that two patterns keep a file one time
 	files         []File               // files are the files of an upload workspace; the build resource omits them
+	secrets       map[string]string    // secrets are the secrets of the request; the build resource omits them
 	dir           string               // dir is the base directory of the build graph; for an upload the directory of the markers only
 	cleanup       func()               // cleanup runs after the build; nil if there is nothing to remove
 	seq           uint64               // seq is the creation order; set by Server.start before the build runs

@@ -129,7 +129,7 @@ func (s *Server) keepArtifact(ctx context.Context, b *build, root *os.Root, name
 	if err = errors.Join(err, w.Close()); err != nil {
 		return err
 	}
-	b.addArtifact(Artifact{Path: name, Configuration: configuration, Size: size, SHA256: hex.EncodeToString(sum.Sum(nil))})
+	b.addArtifact(Artifact{Path: name, Configuration: configuration, Size: size, SHA256: hex.EncodeToString(sum.Sum(nil)), Executable: info.Mode()&0o111 != 0})
 	return nil
 }
 

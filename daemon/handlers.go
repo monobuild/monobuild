@@ -213,6 +213,14 @@ func validate(request BuildRequest) map[string]FieldError {
 	default:
 		invalid["workspace.type"] = FieldError{Value: request.Workspace.Type, Error: "must be " + WorkspaceLocalPath + " or " + WorkspaceUpload}
 	}
+	if request.SkipDependencies && request.Limit == "" {
+		invalid["skipDependencies"] = FieldError{Value: true, Error: "needs limit"}
+	}
+	for key := range request.Secrets {
+		if !envName.MatchString(key) {
+			invalid["secrets"] = FieldError{Value: key, Error: "a name must have only letters, digits and _, and must not start with a digit"}
+		}
+	}
 	return invalid
 }
 

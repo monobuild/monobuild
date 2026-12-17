@@ -82,12 +82,12 @@ type workspace struct {
 
 // buildOptions are the request fields that must be equal for a new build to replace a queued one
 type buildOptions struct {
-	limit, markerName  string
-	disableParallelism bool
+	limit, markerName                    string
+	disableParallelism, skipDependencies bool
 }
 
 func optionsOf(r BuildRequest) buildOptions {
-	return buildOptions{limit: r.Limit, markerName: r.MarkerName, disableParallelism: r.DisableParallelism}
+	return buildOptions{limit: r.Limit, markerName: r.MarkerName, disableParallelism: r.DisableParallelism, skipDependencies: r.SkipDependencies}
 }
 
 // workspaceLocked returns the queue state of a workspace path; the caller holds s.mu
@@ -339,8 +339,10 @@ func (s *Server) start(request BuildRequest, client string, files []File, mb *mo
 	if s.shuttingDown {
 		return nil, errShuttingDown
 	}
+	secrets := request.Secrets
+	request.Secrets = nil // newBuild stores the request
 	b := newBuild(s.ctx, request, client, stagesOf(mb.Stages()), s.cfg.MaxOutputBytes, s.store)
-	b.files = files
+	b.files, b.secrets = files, secrets
 	b.dir = request.Workspace.Path
 	if co != nil {
 		b.dir, b.cleanup = co.dir, co.remove
@@ -582,6 +584,7 @@ func (s *Server) newMonoBuild(path string, request BuildRequest) (*monobuild.Mon
 	mb.DisableParallelism = request.DisableParallelism
 	mb.Labels = monobuild.HostLabels(s.cfg.Labels...)
 	mb.SkipUnmet = request.SkipUnmet
+	mb.SkipDependencies = request.SkipDependencies
 	if err := mb.LoadConfigurations(); err != nil {
 		return nil, err
 	}
