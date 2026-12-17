@@ -275,6 +275,8 @@ func (cfg *Config) setDefaults() error {
 	cfg.Socket = files.ExpandHome(cfg.Socket, home)
 	cfg.History.Directory = files.ExpandHome(cfg.History.Directory, home)
 	cfg.Uploads.Directory = files.ExpandHome(cfg.Uploads.Directory, home)
+	cfg.Remote.TLSCert = files.ExpandHome(cfg.Remote.TLSCert, home)
+	cfg.Remote.TLSKey = files.ExpandHome(cfg.Remote.TLSKey, home)
 	if err := cfg.Web.checkWeb(cfg.Remote.Listen, home); err != nil {
 		return err
 	}

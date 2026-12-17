@@ -120,6 +120,13 @@ func TestCoordinatorWithoutWorkers(t *testing.T) {
 	}
 }
 
+func TestLoadConfigExpandsTLSFiles(t *testing.T) {
+	cfg, err := LoadConfig(writeConfig(t, `{"remote": {"listen": ":7780", "tlsCert": "~/c.pem", "tlsKey": "~/k.pem", "tokens": [{"name": "a", "sha256": "`+strings.Repeat("0", 64)+`"}]}}`))
+	if err != nil || strings.HasPrefix(cfg.Remote.TLSCert, "~") || strings.HasPrefix(cfg.Remote.TLSKey, "~") {
+		t.Fatalf("got %q %q, %v", cfg.Remote.TLSCert, cfg.Remote.TLSKey, err)
+	}
+}
+
 func TestLoadConfigWorkers(t *testing.T) {
 	for content, want := range map[string]string{
 		`{"workers": [{"address": ""}]}`:                                       "address must be set",
