@@ -4,7 +4,7 @@ test: ## Run all the tests
 	rm -f coverage.tmp && rm -f coverage.txt
 	echo 'mode: atomic' > coverage.txt && go list ./... | xargs -n1 -I{} sh -c 'go test -race -covermode=atomic -coverprofile=coverage.tmp {} && tail -n +2 coverage.tmp >> coverage.txt' && rm coverage.tmp
 
-e2e: ## Run the end-to-end check with two real daemons (needs openssl, curl, jq)
+e2e: ## Run the end-to-end check with three real daemons, one of them a coordinator (needs openssl, curl, jq)
 	./scripts/e2e-remote.sh
 
 run-daemon: ## Run the local test daemon: web UI on the tailnet with OIDC (settings in .mise.local.toml, data in .data/)

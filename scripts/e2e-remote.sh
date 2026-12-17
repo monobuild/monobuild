@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end check of the daemon with the real binary: two daemons on this machine.
+# End-to-end check of the daemon with the real binary: three daemons on this machine.
 #   L: the Unix socket and the local web UI, without secrets.
 #   R: the TLS remote listener with a build and a read token, a secrets file and a file:// artifact bucket.
+#   C: a coordinator with the workers L (over the socket) and R (over TLS, with the build token in a file).
 # Needs openssl, curl and jq. Ports: MONOBUILD_E2E_WEB (default 7791) and MONOBUILD_E2E_REMOTE (default 7792).
 set -u
 WEB_PORT=${MONOBUILD_E2E_WEB:-7791}
@@ -19,7 +20,7 @@ trap cleanup EXIT
 failed=0
 check() { if [ "$2" -eq 0 ]; then echo "ok   $1"; else echo "FAIL $1"; failed=1; fi; }
 
-mkdir -p "$S/repo" "$S/L" "$S/R"
+mkdir -p "$S/repo" "$S/L" "$S/R" "$S/C"
 (cd "$REPO" && go build -o "$S/monobuild" ./cmd/monobuild && go build -o "$S/mb-cli" ./cmd/mb-cli) || exit 1
 MB=$S/monobuild
 CLI=$S/mb-cli
@@ -28,6 +29,7 @@ export XDG_CACHE_HOME=$HOME/.cache # Linux takes this before HOME
 mkdir -p "$HOME"
 SOCK=$SOCKDIR/l.sock
 RSOCK=$SOCKDIR/r.sock
+CSOCK=$SOCKDIR/c.sock
 REMOTE=https://127.0.0.1:$REMOTE_PORT
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
@@ -45,6 +47,7 @@ cat >"$S/L/daemon.json" <<Y
 {
   "socket": "$SOCK",
   "allowedRoots": ["$S"],
+  "labels": ["e2e-l"],
   "mise": {"disabled": true},
   "history": {"directory": "$S/L/history"},
   "uploads": {"directory": "$S/L/uploads"},
@@ -56,6 +59,7 @@ cat >"$S/R/daemon.json" <<Y
 {
   "socket": "$RSOCK",
   "allowedRoots": ["$S/R"],
+  "labels": ["e2e-r"],
   "mise": {"disabled": true},
   "history": {"directory": "$S/R/history"},
   "uploads": {"directory": "$S/R/uploads"},
@@ -70,6 +74,24 @@ cat >"$S/R/daemon.json" <<Y
       {"name": "reader", "role": "read", "sha256": "$RH"}
     ]
   }
+}
+Y
+printf '%s\n' "$BT" >"$S/C/r.token"
+chmod 600 "$S/C/r.token"
+printf 'C_KEY=e2e-coordinator-secret\n' >"$S/C/app.env"
+chmod 600 "$S/C/app.env"
+cat >"$S/C/daemon.json" <<Y
+{
+  "socket": "$CSOCK",
+  "allowedRoots": ["$S"],
+  "mise": {"disabled": true},
+  "history": {"directory": "$S/C/history"},
+  "uploads": {"directory": "$S/C/uploads"},
+  "secrets": [{"path": "$S/cw", "file": "$S/C/app.env"}],
+  "workers": [
+    {"address": "$SOCK"},
+    {"address": "$REMOTE", "ca": "$S/R/cert.pem", "tokenFile": "$S/C/r.token"}
+  ]
 }
 Y
 "$MB" --daemon-config "$S/L/daemon.json" 2>"$S/L/log" &
@@ -181,5 +203,55 @@ grep -q "$LID" <<<"$page" && ! grep -q "$RID" <<<"$page"
 check "L web: local UI shows only the L build" $?
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$WEB_PORT/")" != 200 ]
 check "L web: refuses a foreign Host header" $?
+
+# C: the coordinator. lib needs L, app needs R and gets the files of lib as artifacts, same runs where lib ran.
+"$MB" --daemon-config "$S/C/daemon.json" 2>"$S/C/log" &
+PIDS+=($!)
+for _ in $(seq 50); do
+	[ -S "$CSOCK" ] && break
+	sleep 0.1
+done
+mkdir -p "$S/cw/lib" "$S/cw/app" "$S/cw/same" "$S/cw/none"
+cat >"$S/cw/lib/.MONOBUILD" <<'Y'
+{"label": "lib", "requires": ["e2e-l"], "artifacts": ["out/**"], "commands": ["mkdir -p out/x", "echo from-lib > out/x/lib.txt", "printf '#!/bin/sh\\necho tool-ran\\n' > out/x/tool.sh", "chmod +x out/x/tool.sh"]}
+Y
+cat >"$S/cw/app/.MONOBUILD" <<'Y'
+{"label": "app", "dependencies": ["lib"], "requires": ["e2e-r"], "artifacts": ["app.txt"], "commands": ["cat ../lib/out/x/lib.txt > app.txt", "../lib/out/x/tool.sh", "echo ckey=$C_KEY"]}
+Y
+cat >"$S/cw/same/.MONOBUILD" <<'Y'
+{"label": "same", "dependencies": ["lib"], "commands": ["test -f ../lib/out/x/lib.txt"]}
+Y
+printf '{"daemons": [{"address": "%s"}, {"address": "%s"}]}\n' "$SOCKDIR/none.sock" "$CSOCK" >"$S/client.json"
+[ "$(sockget "$CSOCK" /v1/daemon | jq -r '(.coordinator|tostring) + " " + (.labels|tostring)')" = "true null" ]
+check "C: reports coordinator and no labels" $?
+"$MB" status --daemon-config "$S/C/daemon.json" 2>/dev/null | grep -q 'coordinator: the workers run the builds (2'
+check "C: status names the coordinator" $?
+cd "$S/cw" || exit 1
+"$CLI" --quiet --daemon --client-config "$S/client.json" >"$S/c1.out" 2>&1
+check "C: build over client.json succeeds (an unreachable daemon is left out)" $?
+grep -q "worker $SOCK runs it" "$S/c1.out" && grep -q "worker $REMOTE runs it" "$S/c1.out"
+check "C: the jobs ran on both workers" $?
+grep -qx tool-ran "$S/c1.out"
+check "C: an executable artifact of lib runs on the other worker" $?
+grep -qx 'ckey=\*\*\*' "$S/c1.out" && ! grep -rq e2e-coordinator-secret "$S/c1.out" "$S/C/history" "$S/L/history" "$S/R/history" "$S/C/log" "$S/L/log" "$S/R/log"
+check "C: secret sent to the worker, masked, in no history and no log" $?
+CID=$(sockget "$CSOCK" '/v1/builds?limit=1' | jq -r '.items[0].id')
+[ "$(sockget "$CSOCK" "/v1/builds/$CID" | jq -r '[.stages[].configurations[] | .label + "@" + .worker] | sort | join(" ")')" = "app@$REMOTE lib@$SOCK same@$SOCK" ]
+check "C: the graph names the worker of each configuration; same follows lib" $?
+[ "$(sockget "$RSOCK" '/v1/builds?limit=1' | jq -r '.items[0] | .client + " " + .limit + " " + (.skipDependencies|tostring)')" = "builder app true" ]
+check "R: the job came from the coordinator token, one configuration" $?
+"$CLI" artifact get "$CID" --client-config "$S/client.json" --output "$S/cgot" >/dev/null 2>&1 &&
+	grep -qx from-lib "$S/cgot/app/app.txt" && grep -qx from-lib "$S/cgot/lib/out/x/lib.txt"
+check "C: artifact get finds the build and its artifacts of both workers" $?
+echo '{"label": "none", "requires": ["nobody"]}' >"$S/cw/none/.MONOBUILD"
+"$CLI" --quiet --daemon --daemon-address "$CSOCK" >"$S/c2.out" 2>&1
+[ $? -ne 0 ] && grep -q 'no host has all of the labels nobody' "$S/c2.out"
+check "C: a label that no worker has is refused" $?
+kill "${PIDS[0]}" && wait "${PIDS[0]}" 2>/dev/null
+PIDS=("${PIDS[@]:1}") # cleanup kills the others
+rm "$S/cw/none/.MONOBUILD"
+"$CLI" --quiet --daemon --daemon-address "$CSOCK" >"$S/c3.out" 2>&1
+[ $? -ne 0 ] && grep -q 'no host has all of the labels e2e-l' "$S/c3.out"
+check "C: without worker L, lib cannot run" $?
 
 exit $failed

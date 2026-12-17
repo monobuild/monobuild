@@ -22,7 +22,7 @@ There are two binaries: `mb-cli` is the client (local builds, builds on a daemon
 
 You can run the tests by calling `go test ./...`
 
-`make e2e` (`scripts/e2e-remote.sh`) builds the binary and starts two daemons on this machine: one with the socket and the local web UI, one with the TLS remote listener, tokens with roles, secrets and artifacts. It checks uploads, masking, roles, artifacts and both web UIs, and removes everything at the end. It needs `openssl`, `curl` and `jq`, and the ports 7791 and 7792 (change them with `MONOBUILD_E2E_WEB` and `MONOBUILD_E2E_REMOTE`).
+`make e2e` (`scripts/e2e-remote.sh`) builds the binaries and starts three daemons on this machine: one with the socket and the local web UI, one with the TLS remote listener, tokens with roles, secrets and artifacts, and a coordinator with these two as workers (one over the socket, one over TLS). It checks uploads, masking, roles, artifacts, both web UIs, the choice of a daemon from `client.json`, and a build that the coordinator splits across the two workers, and removes everything at the end. It needs `openssl`, `curl` and `jq`, and the ports 7791 and 7792 (change them with `MONOBUILD_E2E_WEB` and `MONOBUILD_E2E_REMOTE`).
 
 `make run-daemon` (`scripts/tailnet-daemon.sh`) builds the binary and runs a test daemon in the foreground: the web UI on your tailnet with the OpenID Connect login (`web.tailscale` with `auth: oidc`), and builds over a socket in a temporary folder that it prints. It needs mise, Go, a tailnet with HTTPS certificates, and an app at your OpenID Connect provider with the redirect URI `https://<hostname>.<tailnet>.ts.net/auth/callback`. Put the settings into `.mise.local.toml` (ignored by git); `make run-daemon` reads them with `mise exec`:
 
