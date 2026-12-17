@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/monobuild/monobuild/internal/files"
 	"golang.org/x/oauth2"
 )
 
@@ -46,7 +47,7 @@ type oidcProvider struct {
 func newOIDCProvider(ctx context.Context, cfg OIDCConfig) (*oidcProvider, error) {
 	p := &oidcProvider{cfg: cfg, ctx: ctx}
 	if cfg.ClientSecretFile != "" {
-		content, err := readPrivateFile(cfg.ClientSecretFile)
+		content, err := files.ReadPrivate(cfg.ClientSecretFile)
 		if err != nil {
 			return nil, fmt.Errorf("web.oidc.clientSecretFile: %w", err)
 		}

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monobuild/monobuild/internal/files"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -95,7 +96,7 @@ func (s *Server) listenTailscale(ctx context.Context) (*http.Server, net.Listene
 	}
 	authKey := ""
 	if cfg.AuthKeyFile != "" {
-		content, err := readPrivateFile(cfg.AuthKeyFile)
+		content, err := files.ReadPrivate(cfg.AuthKeyFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("web.tailscale.authKeyFile: %w", err)
 		}

@@ -18,11 +18,12 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/monobuild/monobuild/internal/files"
 )
 
 // maxPendingLine is the longest unfinished line that output keeps back for masking
@@ -59,20 +60,8 @@ func samePath(configured, workspace, workspaceType string) bool {
 }
 
 // readEnvFile reads KEY=VALUE lines; empty lines and lines that start with # are ignored, values are taken as they are
-// readPrivateFile reads a file that only its owner may read
-func readPrivateFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s: other users can read it: run chmod 600 %s", path, path)
-	}
-	return os.ReadFile(path)
-}
-
 func readEnvFile(path string) (env, values []string, err error) {
-	content, err := readPrivateFile(path)
+	content, err := files.ReadPrivate(path)
 	if err != nil {
 		return nil, nil, err
 	}

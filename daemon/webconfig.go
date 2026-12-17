@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+
+	"github.com/monobuild/monobuild/internal/files"
 )
 
 // OIDCConfig logs users in to the web UI with OpenID Connect, on the remote and on the Tailscale listener.
@@ -90,7 +92,7 @@ func (w *WebConfig) checkWeb(remoteListen, home string) error {
 				return err
 			}
 		}
-		ts.Dir, ts.AuthKeyFile = expandHome(ts.Dir, home), expandHome(ts.AuthKeyFile, home)
+		ts.Dir, ts.AuthKeyFile = files.ExpandHome(ts.Dir, home), files.ExpandHome(ts.AuthKeyFile, home)
 	}
 	o := w.OIDC
 	if o == nil {
@@ -118,7 +120,7 @@ func (w *WebConfig) checkWeb(remoteListen, home string) error {
 	if len(o.Scopes) == 0 {
 		o.Scopes = []string{"openid", "email", "profile", "groups"}
 	}
-	o.ClientSecretFile = expandHome(o.ClientSecretFile, home)
+	o.ClientSecretFile = files.ExpandHome(o.ClientSecretFile, home)
 	return nil
 }
 

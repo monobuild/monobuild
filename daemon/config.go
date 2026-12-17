@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/monobuild/monobuild/api"
+	"github.com/monobuild/monobuild/internal/files"
 	"github.com/monobuild/monobuild/scm"
 )
 
@@ -269,9 +270,9 @@ func (cfg *Config) setDefaults() error {
 			return err
 		}
 	}
-	cfg.Socket = expandHome(cfg.Socket, home)
-	cfg.History.Directory = expandHome(cfg.History.Directory, home)
-	cfg.Uploads.Directory = expandHome(cfg.Uploads.Directory, home)
+	cfg.Socket = files.ExpandHome(cfg.Socket, home)
+	cfg.History.Directory = files.ExpandHome(cfg.History.Directory, home)
+	cfg.Uploads.Directory = files.ExpandHome(cfg.Uploads.Directory, home)
 	if err := cfg.Web.checkWeb(cfg.Remote.Listen, home); err != nil {
 		return err
 	}
@@ -279,26 +280,18 @@ func (cfg *Config) setDefaults() error {
 		if secrets.Path == "" || secrets.File == "" {
 			return fmt.Errorf("secrets[%d]: path and file must be set", i)
 		}
-		cfg.Secrets[i].File = expandHome(secrets.File, home)
+		cfg.Secrets[i].File = files.ExpandHome(secrets.File, home)
 	}
 	if len(cfg.AllowedRoots) == 0 {
 		cfg.AllowedRoots = []string{home}
 	}
 	for i, root := range cfg.AllowedRoots {
-		cfg.AllowedRoots[i] = expandHome(root, home)
+		cfg.AllowedRoots[i] = files.ExpandHome(root, home)
 		if !filepath.IsAbs(cfg.AllowedRoots[i]) {
 			return fmt.Errorf("allowed root %q is not absolute", root)
 		}
 	}
 	return nil
-}
-
-// expandHome replaces a leading ~/ with the home directory
-func expandHome(path, home string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return path
 }
 
 // check needs TLS and at least one token if the remote listener is on
