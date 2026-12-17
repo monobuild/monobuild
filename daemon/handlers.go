@@ -55,10 +55,19 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) getDaemon(w http.ResponseWriter, _ *http.Request) {
+	info := Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, Labels: monobuild.HostLabels(s.cfg.Labels...), MaxBuilds: s.cfg.MaxBuilds}
 	s.mu.Lock()
-	tailscaleURL := s.tailscaleURL // set later: the Tailscale listener starts in the background
+	info.TailscaleURL = s.tailscaleURL // set later: the Tailscale listener starts in the background
+	for _, b := range s.builds {
+		switch b.snapshot().Status {
+		case StatusRunning:
+			info.Running++
+		case StatusQueued:
+			info.Queued++
+		}
+	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, "application/json", Info{Version: s.version, WebURL: s.webURL, RemoteURL: s.remoteURL, TailscaleURL: tailscaleURL, Labels: monobuild.HostLabels(s.cfg.Labels...)})
+	writeJSON(w, http.StatusOK, "application/json", info)
 }
 
 // maxRequestBytes limits the JSON of a new build; the file list of an upload workspace is the large part.

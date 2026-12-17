@@ -81,7 +81,8 @@ Markers were YAML before. `mb-cli migrate` converts all YAML markers below the c
 |--daemon|Send the build to the daemon instead of running it here|
 |--labels|Labels of this host for a local build, comma separated; `os:<GOOS>` and `arch:<GOARCH>` are always there|
 |--skip-unmet|Skip the build configurations whose required labels the host lacks, and their dependents; default: an error before the build starts|
-|--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon|
+|--daemon-address|Socket of the daemon (default: the daemon's default socket), or the https URL of a remote daemon; wins over the client configuration|
+|--client-config|File with the daemons that `--daemon` chooses from (default: `<user config dir>/monobuild/client.json` if it exists; see [Several daemons](#several-daemons))|
 |--daemon-ca|PEM file of the certificate authority of a remote daemon (default: the system roots)|
 |--limit|Build only this build configuration and its dependencies|
 |--log-level|Log level: debug, info, warn or error; the log goes to stderr as JSON, and an unknown level is an error (default "warn")|
@@ -92,7 +93,7 @@ Markers were YAML before. `mb-cli migrate` converts all YAML markers below the c
 |--quiet|Do not show header (version info and name)|
 |--watch-interval|`watch scm`: time between two looks at HEAD when `mb-cli` watches itself (default 5s); the daemon uses `watch.interval`|
 
-Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon binary `monobuild`, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. There is no config file for the CLI.
+Each parameter can also be set with an environment variable: the name in upper case, with `_` for `-` and the prefix `MONOBUILD_CLI_`, for example `MONOBUILD_CLI_LIMIT=main` or `MONOBUILD_CLI_NO_MISE=true` (a boolean variable must be `true`). A flag wins over its variable. The flags of the daemon binary `monobuild`, `--daemon-config` and `--binary`, use the prefix `MONOBUILD_SERVER_`, for example `MONOBUILD_SERVER_DAEMON_CONFIG`. The only config file of the CLI is the optional list of daemons (see [Several daemons](#several-daemons)).
 
 ### Sample layout
 
@@ -329,7 +330,29 @@ Risks of the remote listener:
 - Each token can read the builds and the output of all other tokens; output can contain secrets that are not masked. The role of a token limits what it can change: `read` can only read (API and web UI), `build` can also create builds, upload content and cancel its own builds, and `admin` can also cancel the builds of other tokens. Over the socket everything is allowed. A refused request gets `403` with the code `FORBIDDEN`.
 - All builds run as the same user, without isolation between them (see [Planned enhancements](#planned-enhancements)).
 
-The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace), `GET /v1/daemon` (with `labels`, the labels of the daemon host), and the watches: `POST /v1/watches` (a build request with a `localPath` workspace; `201`, or `200` when it replaces the watch of the same directory), `GET /v1/watches`, `GET /v1/watches/{id}` (with `commit`, the HEAD seen last, `lastBuild` and `error`, why the last new commit got no build) and `DELETE /v1/watches/{id}`. Only clients on the socket can use watches; a remote client gets `403` with the code `WATCH_NOT_ALLOWED`. A directory that is not a git repository with a commit gets `422` with the code `NOT_A_GIT_REPOSITORY`, an unknown watch `404` with `WATCH_NOT_FOUND`. A build of a watch has the workspace type `commit` with `commit`; it does not wait for the builds of the directory itself, because it shares no files with them. A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+The API is HTTP/JSON on the socket and on the remote listener: `GET /v1/builds` (newest first; query `status`, `since`, `before`, `limit`), `POST /v1/builds`, `GET /v1/builds/{id}` (with the graph of stages and configurations), `GET /v1/builds/{id}/events` (NDJSON stream; query `configuration` for the events of one configuration), `DELETE /v1/builds/{id}` (cancel), `GET /v1/builds/{id}/artifacts` (path, configuration, size and SHA-256 of each artifact), `GET /v1/builds/{id}/artifacts/{path}` (the file), `PUT /v1/blobs/{sha256}` (file content of an upload workspace), `GET /v1/daemon` (with `labels`, the labels of the daemon host, and `maxBuilds`, `running` and `queued`, the load of the daemon), and the watches: `POST /v1/watches` (a build request with a `localPath` workspace; `201`, or `200` when it replaces the watch of the same directory), `GET /v1/watches`, `GET /v1/watches/{id}` (with `commit`, the HEAD seen last, `lastBuild` and `error`, why the last new commit got no build) and `DELETE /v1/watches/{id}`. Only clients on the socket can use watches; a remote client gets `403` with the code `WATCH_NOT_ALLOWED`. A directory that is not a git repository with a commit gets `422` with the code `NOT_A_GIT_REPOSITORY`, an unknown watch `404` with `WATCH_NOT_FOUND`. A build of a watch has the workspace type `commit` with `commit`; it does not wait for the builds of the directory itself, because it shares no files with them. A build with a configuration that requires a label the daemon lacks gets `422` with the code `UNMET_REQUIREMENTS`, unless the request has `"skipUnmet": true`; then such a configuration has the status `unmet`, its `error` is the reason, and the event stream has a `configurationUnmet` event for it. A build with an upload workspace that refers to unknown content gets `409` with the code `BLOBS_MISSING` and the list `missing`. Errors use RFC 9457 problem details; a remote request without a valid token gets `401` with the code `UNAUTHENTICATED`. A build has the status `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`; a superseded build has `supersededBy`, the id of the newer build.
+
+#### Several daemons
+
+`mb-cli` can choose one of several daemons for each build. List them in `<user config dir>/monobuild/client.json` (`~/.config` on Linux, `~/Library/Application Support` on macOS), or in the file of `--client-config`:
+
+    {
+      "daemons": [
+        {"address": ""},
+        {"address": "https://linux-1:7780", "tokenFile": "~/.config/monobuild/linux-1.token"},
+        {"address": "https://mac-1:7780", "ca": "~/.config/monobuild/mac-1.pem", "tokenFile": "~/.config/monobuild/mac-1.token"}
+      ]
+    }
+
+|Field|Description|
+|---|---|
+|`address`|socket path or https URL, the same as `--daemon-address`; empty: the default socket|
+|`ca`|PEM file of the certificate authority of a remote daemon, the same as `--daemon-ca`; empty: the system roots|
+|`tokenFile`|the token of a remote daemon, mode 0600; must be set for an https address|
+
+With `--daemon` and without `--daemon-address` (or `MONOBUILD_CLI_DAEMON_ADDRESS`), `mb-cli` asks all daemons of the list at the same time. It leaves out a daemon that does not answer in 10 seconds, has an incompatible version, or lacks a label that the build requires. Of the others, it takes the one with the fewest waiting builds (running and queued builds minus `maxBuilds`); on a tie, the first one in the list. With `--skip-unmet`, a daemon that can run more configurations wins first. If no daemon is left, the error names the reason for each one. A build runs on one daemon; it is not split across daemons. Without the file, or with an empty list, `--daemon` uses the default socket, as before.
+
+The other commands use the list too: `watch scm` with `--daemon` chooses one daemon when it starts, `watch scm stop` uses the first daemon on this machine (a socket), and `artifact get` asks one daemon after the other for the build.
 
 ### Parallelism
 
@@ -375,11 +398,12 @@ Not developed yet:
 |---|---|
 |2.0.0|**Breaking:** two binaries: `mb-cli` is the client (builds, `init`, `migrate`, `artifact get`, `watch scm`), `monobuild` is the build daemon (`install`, `uninstall`, `status`, `token`, `migrate`); `monobuild daemon ...` is now `monobuild ...`, so install the service again with `monobuild install`|
 ||**Breaking:** markers and the daemon configuration are JSON (`daemon.json`); `mb-cli migrate` and `monobuild migrate` convert YAML files (temporary commands)|
-||**Breaking:** flags without short forms; environment variables with the prefix `MONOBUILD_CLI_` (client) and `MONOBUILD_SERVER_` (daemon); no config file for the client|
+||**Breaking:** flags without short forms; environment variables with the prefix `MONOBUILD_CLI_` (client) and `MONOBUILD_SERVER_` (daemon); no config file for the client except the list of daemons (`client.json`)|
 ||**Breaking:** the daemon accepts builds only from a client with the same major version (header `Monobuild-Client-Version`)|
 ||**Breaking (Go library):** the client of the daemon API and its types are in the package `api`; the package `daemon` keeps aliases for the types|
 ||Build daemon on a Unix socket, as a user service (launchd, systemd); one build at a time per directory, a newer queued build replaces an older one; history of builds and output|
 ||Remote clients over TLS 1.3 with tokens and roles; the client uploads only changed files; `.monobuildignore` and safe symbolic links|
+||Several daemons: `mb-cli` chooses one for each build from `client.json`, by labels and load|
 ||Web UI: local, on the remote listener with a login, and on a tailnet with OpenID Connect|
 ||Artifacts: marker field `artifacts`, storage in a directory, S3 or GCS, download with `mb-cli artifact get` and in the web UI|
 ||Secrets per project for remote builds, masked in all output|

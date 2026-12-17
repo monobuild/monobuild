@@ -9,16 +9,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/monobuild/monobuild/api"
 )
 
-// GetArtifacts downloads all artifacts of a build into dir; it keeps their paths and overwrites a file only with force
+// GetArtifacts downloads all artifacts of a build into dir; it keeps their paths and overwrites a file only with force.
+// With several daemons in the client configuration, it asks one after the other for the build.
 func GetArtifacts(o Options, id, dir string, force bool) error {
-	client, _, err := daemonClient(o)
-	if err != nil {
-		return err
-	}
 	ctx := context.Background()
-	artifacts, err := client.Artifacts(ctx, id)
+	client, artifacts, err := findArtifacts(ctx, o, id)
 	if err != nil {
 		return err
 	}
@@ -65,4 +64,24 @@ func GetArtifacts(o Options, id, dir string, force bool) error {
 		fmt.Println(filepath.Join(dir, name))
 	}
 	return nil
+}
+
+// findArtifacts returns the artifacts of the build and the client of the first daemon that has the build
+func findArtifacts(ctx context.Context, o Options, id string) (*api.Client, []api.Artifact, error) {
+	list, err := endpoints(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, e := range list {
+		client, _, err := e.Connect(o.DaemonToken)
+		if err != nil {
+			return nil, nil, err
+		}
+		artifacts, err := client.Artifacts(ctx, id)
+		if problem, ok := errors.AsType[*api.Problem](err); ok && problem.Code == "BUILD_NOT_FOUND" && i < len(list)-1 {
+			continue
+		}
+		return client, artifacts, err
+	}
+	return nil, nil, nil // not reached: the list is never empty
 }

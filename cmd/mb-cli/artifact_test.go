@@ -12,15 +12,17 @@ import (
 	"github.com/monobuild/monobuild/daemon"
 )
 
-func TestGetArtifacts(t *testing.T) {
+// startTestDaemon runs a daemon on a socket with the workspace as its allowed root and returns the socket and a client
+func startTestDaemon(t *testing.T, workspace string, labels ...string) (string, *api.Client) {
+	t.Helper()
 	tmp, err := os.MkdirTemp("", "mbd") // short: macOS limits socket paths
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
-	workspace := t.TempDir()
 	cfg := daemon.Config{
 		Socket: filepath.Join(tmp, "d.sock"), MaxBuilds: 1, MaxOutputBytes: 1 << 20, AllowedRoots: []string{workspace},
+		Labels:    labels,
 		Mise:      daemon.MiseConfig{Disabled: true},
 		History:   daemon.HistoryConfig{Days: 1, Directory: filepath.Join(tmp, "history")},
 		Uploads:   daemon.UploadsConfig{Days: 1, Directory: filepath.Join(tmp, "uploads")},
@@ -34,6 +36,13 @@ func TestGetArtifacts(t *testing.T) {
 	for _, err := client.Info(ctx); err != nil; _, err = client.Info(ctx) {
 		time.Sleep(10 * time.Millisecond)
 	}
+	return cfg.Socket, client
+}
+
+func TestGetArtifacts(t *testing.T) {
+	workspace := t.TempDir()
+	socket, client := startTestDaemon(t, workspace)
+	ctx := context.Background()
 
 	marker := `{"label": "a", "artifacts": ["out/*.txt"], "commands": ["mkdir -p out", "echo result > out/r.txt"]}`
 	if err := os.WriteFile(filepath.Join(workspace, ".MONOBUILD"), []byte(marker), 0o644); err != nil {
@@ -48,7 +57,7 @@ func TestGetArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	o := Options{DaemonAddress: cfg.Socket}
+	o := Options{DaemonAddress: socket}
 	out := t.TempDir()
 	if err := GetArtifacts(o, build.ID, out, false); err != nil {
 		t.Fatal(err)

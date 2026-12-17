@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +27,7 @@ func WatchSCM(o Options, interval time.Duration) error {
 			return withTrustedMise(work, func() error { return buildLocal(ctx, work, o) })
 		})
 	}
-	d, err := connect(o)
+	d, err := choose(dir, o)
 	if err != nil {
 		return err
 	}
@@ -57,12 +56,9 @@ func WatchSCMStop(o Options) error {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil { // the daemon keeps the path without links
 		return err
 	}
-	d, err := connect(o)
+	d, err := localDaemon(o)
 	if err != nil {
 		return err
-	}
-	if d.remote() {
-		return errors.New("only the local daemon has watches; a watch with a remote daemon runs in the foreground and Ctrl+C ends it")
 	}
 	watches, err := d.client.Watches(context.Background())
 	if err != nil {

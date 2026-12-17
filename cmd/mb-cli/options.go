@@ -12,6 +12,7 @@ type Options struct {
 	DaemonAddress string // socket path or https URL of a remote daemon
 	DaemonCA      string
 	DaemonToken   string
+	ClientConfig  string   // ClientConfig is the file with the daemons to choose from; empty: <user config dir>/monobuild/client.json
 	Labels        []string // Labels are added to os:<GOOS> and arch:<GOARCH> for a local build
 	SkipUnmet     bool
 }

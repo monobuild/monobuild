@@ -2,13 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
+	"time"
 
 	"github.com/monobuild/monobuild"
 	"github.com/monobuild/monobuild/api"
@@ -17,7 +16,7 @@ import (
 
 // runInDaemon sends the build for dir to the daemon and shows its output; the first SIGINT or SIGTERM cancels the build
 func runInDaemon(dir string, o Options) error {
-	d, err := connect(o)
+	d, err := choose(dir, o)
 	if err != nil {
 		return err
 	}
@@ -45,15 +44,20 @@ type connection struct {
 }
 
 // remote reports whether the daemon is on another machine, so it cannot read local directories
-func (d connection) remote() bool { return strings.Contains(d.address, "://") }
+func (d connection) remote() bool { return api.Endpoint{Address: d.address}.Remote() }
 
-// connect returns the daemon of o after it checked that the daemon answers with a compatible version
-func connect(o Options) (connection, error) {
-	client, address, err := daemonClient(o)
+// infoTimeout limits the wait for the first answer of a daemon, so that a host that is off does not stop the choice
+const infoTimeout = 10 * time.Second
+
+// connect returns the daemon at e after it checked that the daemon answers with a compatible version
+func connect(e api.Endpoint, token string) (connection, error) {
+	client, address, err := e.Connect(token)
 	if err != nil {
 		return connection{}, err
 	}
-	info, err := client.Info(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), infoTimeout)
+	defer cancel()
+	info, err := client.Info(ctx)
 	var problem *api.Problem
 	if errors.As(err, &problem) { // the daemon answered, for example with a refused token
 		return connection{}, fmt.Errorf("daemon at %s: %w", address, err)
@@ -98,44 +102,31 @@ func buildRequest(workspace api.Workspace, o Options) api.BuildRequest {
 	}
 }
 
-// daemonClient returns a client for o.DaemonAddress: a socket path or the https URL of a remote daemon
-func daemonClient(o Options) (*api.Client, string, error) {
-	address := o.DaemonAddress
-	if address == "" {
-		socket, err := api.DefaultSocket()
-		return api.NewClient(socket), socket, err
-	}
-	if !strings.Contains(address, "://") {
-		return api.NewClient(address), address, nil
-	}
-	var roots *x509.CertPool
-	if ca := o.DaemonCA; ca != "" {
-		pem, err := os.ReadFile(ca)
-		if err != nil {
-			return nil, address, err
-		}
-		roots = x509.NewCertPool()
-		if !roots.AppendCertsFromPEM(pem) {
-			return nil, address, fmt.Errorf("%s: no PEM certificate", ca)
-		}
-	}
-	client, err := api.NewRemoteClient(address, o.DaemonToken, roots)
-	return client, address, err
-}
-
 // checkLabels refuses a build that the daemon would refuse for unmet requirements, before the upload
 func checkLabels(dir string, o Options, labels []string) error {
+	if reasons := unmet(dir, o, labels); len(reasons) > 0 && !o.SkipUnmet {
+		return unmetHint(&monobuild.UnmetError{Labels: labels, Reasons: reasons})
+	}
+	return nil
+}
+
+// unmet returns the configurations of the build of dir that a host with the labels cannot run, as "label: reason"
+func unmet(dir string, o Options, labels []string) []string {
 	if labels == nil { // an older daemon reports no labels and checks no requirements
 		return nil
 	}
 	mb := monobuild.NewMonoBuild(dir)
-	mb.MarkerName, mb.Labels, mb.SkipUnmet = o.Marker, labels, o.SkipUnmet
-	if err := mb.LoadConfigurations(); err != nil {
-		return nil // the daemon reports invalid markers
+	mb.MarkerName, mb.Labels, mb.SkipUnmet = o.Marker, labels, true
+	if mb.LoadConfigurations() != nil || mb.Setup(o.Limit) != nil {
+		return nil // the daemon reports invalid markers and an unknown limit
 	}
-	var unmet *monobuild.UnmetError
-	if err := mb.Setup(o.Limit); errors.As(err, &unmet) {
-		return unmetHint(err)
+	var reasons []string
+	for _, stage := range mb.Stages() {
+		for _, c := range stage.Configurations {
+			if reason := c.Unmet(); reason != "" {
+				reasons = append(reasons, c.Label+": "+reason)
+			}
+		}
 	}
-	return nil
+	return reasons
 }

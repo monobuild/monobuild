@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/monobuild/monobuild/internal/files"
 	"github.com/monobuild/monobuild/internal/version"
 )
 
@@ -65,6 +66,48 @@ func NewRemoteClient(baseURL, token string, roots *x509.CertPool) (*Client, erro
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}
 	return &Client{http: &http.Client{Transport: transport}, base: strings.TrimSuffix(u.String(), "/"), token: token}, nil
+}
+
+// Endpoint is a daemon that a client connects to, for example an entry of the client configuration of mb-cli
+type Endpoint struct {
+	Address   string `json:"address"`   // Address is a socket path or the https URL of a remote daemon; empty: DefaultSocket
+	CA        string `json:"ca"`        // CA is the PEM file of the certificate authority of a remote daemon; empty: the system roots
+	TokenFile string `json:"tokenFile"` // TokenFile has the token of a remote daemon and must have mode 0600
+}
+
+// Remote reports whether the endpoint is on another machine, so the daemon cannot read local directories
+func (e Endpoint) Remote() bool { return strings.Contains(e.Address, "://") }
+
+// Connect returns a client for the endpoint and its address; a remote daemon gets the token from TokenFile, else token
+func (e Endpoint) Connect(token string) (*Client, string, error) {
+	address := e.Address
+	if address == "" {
+		socket, err := DefaultSocket()
+		return NewClient(socket), socket, err
+	}
+	if !e.Remote() {
+		return NewClient(address), address, nil
+	}
+	var roots *x509.CertPool
+	if e.CA != "" {
+		pem, err := os.ReadFile(e.CA)
+		if err != nil {
+			return nil, address, err
+		}
+		roots = x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, address, fmt.Errorf("%s: no PEM certificate", e.CA)
+		}
+	}
+	if e.TokenFile != "" {
+		content, err := files.ReadPrivate(e.TokenFile)
+		if err != nil {
+			return nil, address, err
+		}
+		token = strings.TrimSpace(string(content))
+	}
+	client, err := NewRemoteClient(address, token, roots)
+	return client, address, err
 }
 
 // Info returns the daemon resource

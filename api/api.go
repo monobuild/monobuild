@@ -192,7 +192,10 @@ type Info struct {
 	// TailscaleURL is the web UI on the tailnet; omitted if it is off
 	TailscaleURL string `json:"tailscaleURL,omitempty"`
 	// Labels are the labels of the daemon host; a configuration runs only if the host has all labels in its requires field
-	Labels []string `json:"labels"`
+	Labels    []string `json:"labels"`
+	MaxBuilds int      `json:"maxBuilds"` // MaxBuilds is the number of builds that run at the same time
+	Running   int      `json:"running"`   // Running is the number of builds that run now
+	Queued    int      `json:"queued"`    // Queued is the number of builds that wait for their workspace or a slot
 }
 
 // Problem is an RFC 9457 error response

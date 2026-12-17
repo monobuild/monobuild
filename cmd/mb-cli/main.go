@@ -42,7 +42,8 @@ Usage:
 Each flag can also come from an environment variable: the name in upper case with _ for -,
 with the prefix MONOBUILD_CLI_ (for example MONOBUILD_CLI_LIMIT). A flag wins over its variable.
 migrate is temporary: a later release removes it.
-The token of a remote daemon comes only from MONOBUILD_CLI_DAEMON_TOKEN.
+The token of a remote daemon comes only from MONOBUILD_CLI_DAEMON_TOKEN, or from the tokenFile of an entry in the
+client configuration (-client-config), which lists the daemons that -daemon chooses from.
 The daemon itself is the binary monobuild.
 
 Flags:
@@ -69,6 +70,7 @@ func run() error {
 	flag.BoolVar(&o.SkipUnmet, "skip-unmet", false, "skip build configurations whose required labels the host lacks, and their dependents; default: an error before the build starts")
 	flag.BoolVar(&o.Daemon, "daemon", false, "send the build to the daemon instead of running it here")
 	flag.StringVar(&o.DaemonAddress, "daemon-address", "", "socket of the daemon or https URL of a remote daemon (default: $XDG_RUNTIME_DIR/monobuild.sock, else <user cache dir>/monobuild/monobuild.sock)")
+	flag.StringVar(&o.ClientConfig, "client-config", "", "file with the daemons that -daemon chooses from when -daemon-address is not set (default: <user config dir>/monobuild/client.json if it exists)")
 	flag.StringVar(&o.DaemonCA, "daemon-ca", "", "PEM file of the certificate authority of a remote daemon (default: the system roots)")
 	output := flag.String("output", ".", "artifact get: directory for the artifacts")
 	force := flag.Bool("force", false, "artifact get: overwrite existing files")
