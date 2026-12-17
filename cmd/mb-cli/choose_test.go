@@ -115,10 +115,15 @@ func TestGetArtifactsFromSecondDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := GetArtifacts(Options{ClientConfig: writeClientConfig(t, first, second)}, build.ID, out, false); err != nil {
+	missing := filepath.Join(t.TempDir(), "none.sock") // a daemon that does not answer is left out
+	if err := GetArtifacts(Options{ClientConfig: writeClientConfig(t, missing, first, second)}, build.ID, out, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(out, "r.txt")); err != nil {
 		t.Fatal(err)
+	}
+	err = GetArtifacts(Options{ClientConfig: writeClientConfig(t, missing, first)}, build.ID, out, true)
+	if err == nil || !strings.Contains(err.Error(), "no daemon has build") || !strings.Contains(err.Error(), "none.sock") {
+		t.Fatalf("got %v", err)
 	}
 }

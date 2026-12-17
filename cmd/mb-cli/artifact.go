@@ -66,22 +66,28 @@ func GetArtifacts(o Options, id, dir string, force bool) error {
 	return nil
 }
 
-// findArtifacts returns the artifacts of the build and the client of the first daemon that has the build
+// findArtifacts returns the artifacts of the build and the client of the first daemon that has the build; it goes on
+// after a daemon that does not answer or does not know the build, and stops at another refusal, for example of the token
 func findArtifacts(ctx context.Context, o Options, id string) (*api.Client, []api.Artifact, error) {
 	list, err := endpoints(o)
 	if err != nil {
 		return nil, nil, err
 	}
-	for i, e := range list {
-		client, _, err := e.Connect(o.DaemonToken)
+	var errs []error
+	for _, e := range list {
+		client, address, err := e.Connect(o.DaemonToken)
 		if err != nil {
 			return nil, nil, err
 		}
 		artifacts, err := client.Artifacts(ctx, id)
-		if problem, ok := errors.AsType[*api.Problem](err); ok && problem.Code == "BUILD_NOT_FOUND" && i < len(list)-1 {
-			continue
+		problem, isProblem := errors.AsType[*api.Problem](err)
+		if err == nil || isProblem && problem.Code != "BUILD_NOT_FOUND" {
+			return client, artifacts, err
 		}
-		return client, artifacts, err
+		errs = append(errs, fmt.Errorf("daemon at %s: %w", address, err))
 	}
-	return nil, nil, nil // not reached: the list is never empty
+	if len(errs) == 1 {
+		return nil, nil, errors.Unwrap(errs[0])
+	}
+	return nil, nil, fmt.Errorf("no daemon has build %s: %w", id, errors.Join(errs...))
 }
