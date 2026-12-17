@@ -147,7 +147,7 @@ mise also applies its global configuration. Use `--no-mise` to turn this off.
 
 ### Daemon
 
-Step-by-step guides for the web UI on macOS and Linux, only on this machine or on your tailnet, are in [docs](docs/README.md).
+Step-by-step guides for the web UI on macOS and Linux, only on this machine or on your tailnet, for a Linux server, and for builds across several machines (coordinator and workers) are in [docs](docs/README.md).
 
 `mb-cli --daemon` sends the build of the current directory to a daemon and shows its output. Ctrl+C cancels the build. If the daemon is not reachable, monobuild stops with an error; it does not run the build itself. The daemon uses its own environment, not the environment of the client. Client and daemon must have the same major version: `mb-cli` checks the version of the daemon before it sends a build, and the daemon accepts a build (`POST /v1/builds`) only with the header `Monobuild-Client-Version` and a compatible version, else `400` with the code `CLIENT_VERSION_INCOMPATIBLE`. A development build (version `develop`) matches every version.
 
@@ -368,6 +368,8 @@ The other commands use the list too: `watch scm` with `--daemon` chooses one dae
 #### Workers
 
 A daemon with `workers` is a coordinator. It runs no build commands itself: it sends each configuration of a build to a worker, a normal daemon whose labels match the `requires` of the configuration. For example, the Go parts go to a Linux worker and the iOS app to a Mac. The clients, the history, the web UI and `mb-cli artifact get` stay on the coordinator. The graph of a build shows the worker of each configuration, and the output of a configuration starts with the worker and its build id there.
+
+For a step-by-step setup with a Linux coordinator, a Linux worker and a Mac worker, see [docs/workers.md](docs/workers.md).
 
 The fields of a worker are the same as in `client.json` (see [Several daemons](#several-daemons)). The address must be set: a socket for a worker on the same machine, or the https URL of a remote listener. On each remote worker, create a token with `monobuild token coordinator` (role `build`) and put it into the `tokenFile` of the coordinator.
 

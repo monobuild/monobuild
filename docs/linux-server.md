@@ -4,6 +4,7 @@ This guide runs the build daemon on a server as a system-wide systemd service, w
 
 - Clients on other machines send builds over the **remote TLS listener**, with a token each. They upload their workspace; the server builds it.
 - The **web UI** is on the remote listener (login with OpenID Connect or a token) and, optional, on your tailnet.
+- To split builds across several servers, set up each one with this guide, then follow [workers.md](workers.md).
 
 All builds run as the user `monobuild`, without isolation between them. A token is the same as a shell on the server as this user: give tokens only to people that you trust with that.
 
@@ -156,6 +157,18 @@ mb-cli --daemon --daemon-address https://build.example.com:7780 --daemon-ca ~/se
 ```
 
 Leave out `--daemon-ca` if the certificate is from a CA that the client trusts.
+
+To leave out the flags, or to let `mb-cli` choose between several servers, list the server in `client.json` with the token in a file of mode 0600 (see [Several daemons](../README.md#several-daemons)):
+
+```json
+{
+  "daemons": [
+    {"address": "https://build.example.com:7780", "ca": "~/server-cert.pem", "tokenFile": "~/.config/monobuild/build.token"}
+  ]
+}
+```
+
+Then `mb-cli --daemon` is enough.
 
 The client uploads only the files that the server does not have yet. Leave files out with a `.monobuildignore` file (gitignore syntax).
 
