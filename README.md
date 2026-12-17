@@ -307,7 +307,7 @@ The web UI shows running and queued builds, the history in pages of 50 builds (w
 
 #### Artifacts
 
-A configuration with `artifacts` (for example `["dist/*.tar.gz", "bin/app"]`) gives files to the daemon. After the configuration succeeds and before the next stage starts, the daemon copies the regular files that match into the artifact bucket; a failed configuration keeps no artifacts. The patterns use the syntax of Go `path.Match` (`*`, `?`, `[...]`), without `**`, and must stay in the workspace. Symbolic links and directories are skipped. A pattern that matches nothing, and a file over `artifacts.maxBytes` for the build, give a line on stderr; the build does not fail. This works for builds over the socket too, so the artifacts are also on the daemon when the build directory is on your machine.
+A configuration with `artifacts` (for example `["dist/*.tar.gz", "bin/app"]`) gives files to the daemon. After the configuration succeeds and before the next stage starts, the daemon copies the regular files that match into the artifact bucket; a failed configuration keeps no artifacts. The patterns use the syntax of Go `path.Match` (`*`, `?`, `[...]`), and `**` as a full folder name matches any number of folders, also none (`dist/**/*.js`, `out/**`). They must stay in the workspace. Symbolic links and directories are skipped. A pattern that matches nothing, and a file over `artifacts.maxBytes` for the build, give a line on stderr; the build does not fail. This works for builds over the socket too, so the artifacts are also on the daemon when the build directory is on your machine.
 
 By default the daemon keeps only the artifacts of the last build of a project. A project is a workspace path together with the client: the token name of a remote client, or the socket. When a build with artifacts finishes, the daemon removes the artifacts of the older builds of the same project; their build stays in the history, with an empty artifact list. A build without artifacts, for example a failed one, removes nothing. `artifacts.keepBuilds` sets how many builds keep their artifacts, the new build included. A build with `--limit` counts like any other build, so it can remove the artifacts of a full build. The builds of a watch (`mb-cli watch scm`) belong to the project of their directory.
 
@@ -405,7 +405,7 @@ Not developed yet:
 ||Remote clients over TLS 1.3 with tokens and roles; the client uploads only changed files; `.monobuildignore` and safe symbolic links|
 ||Several daemons: `mb-cli` chooses one for each build from `client.json`, by labels and load|
 ||Web UI: local, on the remote listener with a login, and on a tailnet with OpenID Connect|
-||Artifacts: marker field `artifacts`, storage in a directory, S3 or GCS, download with `mb-cli artifact get` and in the web UI|
+||Artifacts: marker field `artifacts` (with `**`), storage in a directory, S3 or GCS, download with `mb-cli artifact get` and in the web UI|
 ||Secrets per project for remote builds, masked in all output|
 ||mise installs the tools of each build configuration|
 ||Requirements: marker field `requires` with host labels (`os:`, `arch:`, `labels`, `--labels`); `--skip-unmet` skips what cannot run here|

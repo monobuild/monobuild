@@ -14,6 +14,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,6 +30,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/monobuild/monobuild"
 	"gocloud.dev/blob"
@@ -87,7 +89,7 @@ func (s *Server) collectArtifacts(ctx context.Context, b *build, workspace strin
 			note("artifact pattern %q leaves the directory of the configuration", pattern)
 			continue
 		}
-		matches, err := fs.Glob(root.FS(), full)
+		matches, err := glob(root.FS(), full)
 		if err != nil {
 			note("artifact pattern %q: %v", pattern, err)
 			continue
@@ -231,4 +233,55 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
 	w.Header().Set("Content-Length", strconv.FormatInt(reader.Size(), 10))
 	_, _ = io.Copy(w, reader)
+}
+
+// glob is fs.Glob with ** for any number of folders, also none; directories do not match a pattern with **
+func glob(fsys fs.FS, pattern string) ([]string, error) {
+	if !strings.Contains(pattern, "**") {
+		return fs.Glob(fsys, pattern)
+	}
+	segments := strings.Split(pattern, "/")
+	for _, segment := range segments {
+		if _, err := path.Match(segment, ""); err != nil {
+			return nil, err
+		}
+	}
+	static := 0 // static counts the leading segments without wildcards: the walk starts below them
+	for static < len(segments)-1 && !strings.ContainsAny(segments[static], `*?[\`) {
+		static++
+	}
+	start := path.Join(segments[:static]...)
+	var matches []string
+	err := fs.WalkDir(fsys, cmp.Or(start, "."), func(name string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && name == start {
+			return fs.SkipAll
+		}
+		if err == nil && !d.IsDir() && matchSegments(segments, strings.Split(name, "/")) {
+			matches = append(matches, name)
+		}
+		return err
+	})
+	return matches, err
+}
+
+// matchSegments matches a path against a pattern, both split at slashes; a ** segment matches any number of segments
+func matchSegments(pattern, name []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			for i := range len(name) + 1 {
+				if matchSegments(pattern[1:], name[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(name) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(pattern[0], name[0]); !ok {
+			return false
+		}
+		pattern, name = pattern[1:], name[1:]
+	}
+	return len(name) == 0
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/monobuild/monobuild/api"
 	"gocloud.dev/blob/memblob"
@@ -166,5 +167,32 @@ func TestArtifactsOfLastBuilds(t *testing.T) {
 		if artifacts, _ := client.Artifacts(t.Context(), otherBuild.ID); len(artifacts) != 1 {
 			t.Errorf("keepBuilds %d: the build of another workspace lost its artifacts", keep)
 		}
+	}
+}
+
+func TestGlob(t *testing.T) {
+	fsys := fstest.MapFS{
+		"app/dist/a.txt":       {},
+		"app/dist/x/y/b.txt":   {},
+		"app/dist/x/c.bin":     {},
+		"app/other/d.txt":      {},
+		"app/dist/x/y/z/e.txt": {},
+	}
+	for pattern, want := range map[string][]string{
+		"app/dist/**/*.txt": {"app/dist/a.txt", "app/dist/x/y/b.txt", "app/dist/x/y/z/e.txt"},
+		"app/**":            {"app/dist/a.txt", "app/dist/x/c.bin", "app/dist/x/y/b.txt", "app/dist/x/y/z/e.txt", "app/other/d.txt"},
+		"app/**/y/*.txt":    {"app/dist/x/y/b.txt"},
+		"**/d.txt":          {"app/other/d.txt"},
+		"app/none/**":       nil,
+		"app/dist/*.txt":    {"app/dist/a.txt"},
+	} {
+		got, err := glob(fsys, pattern)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, %v, want %v", pattern, got, err, want)
+		}
+	}
+	if _, err := glob(fsys, "app/**/[x"); err == nil {
+		t.Error("a bad pattern must be an error")
 	}
 }
