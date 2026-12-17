@@ -372,6 +372,9 @@ To use monobuild create an instance by calling `NewMonobuild` with the base path
     // cfg.Prepare to change the environment of a build configuration before its commands run
     // cfg.OnEvent to receive progress events (stage started, configuration started, finished or skipped)
     // cfg.Output to give each build configuration its own stdout and stderr writers
+    // cfg.Execute to run a build configuration in place of its commands, for example on another host
+    // cfg.Hosts to check the requirements against the labels of several hosts instead of cfg.Labels
+    // cfg.SkipDependencies to run only the configuration of the limit, without its dependencies
     // cfg.Stages() after Setup to read the stages and their configurations (Skipped() tells the limit result)
 
 A four step process follows:

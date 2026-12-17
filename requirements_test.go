@@ -1,7 +1,9 @@
 package monobuild
 
 import (
+	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -81,5 +83,57 @@ func TestRequirementsInvalidLabel(t *testing.T) {
 		if err := NewMonoBuild(t.TempDir()).AddBuildConfiguration(&BuildConfiguration{Label: "a", Requires: []string{label}}); err == nil {
 			t.Errorf("%q accepted", label)
 		}
+	}
+}
+
+func TestRequirementsHosts(t *testing.T) {
+	c := requirementsBuild(t)
+	c.Hosts = [][]string{{"os:linux", "signing"}, {"os:plan9", "xcode"}} // ios needs all three labels on one host
+	err := c.Setup("")
+	var unmet *UnmetError
+	if !errors.As(err, &unmet) || unmet.Labels != nil || !strings.Contains(err.Error(), "any host") {
+		t.Fatalf("got %v", err)
+	}
+	if want := []string{"ios: no host has all of the labels os:plan9, xcode, signing", "app: depends on ios"}; !slices.Equal(unmet.Reasons, want) {
+		t.Fatalf("reasons %q, want %q", unmet.Reasons, want)
+	}
+	c.Hosts = append(c.Hosts, []string{"os:plan9", "xcode", "signing"})
+	if err := c.Setup(""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecute(t *testing.T) {
+	c := requirementsBuild(t)
+	c.Hosts = [][]string{{"os:plan9", "xcode", "signing"}}
+	var mu sync.Mutex
+	var ran []string
+	c.Execute = func(_ context.Context, configuration *BuildConfiguration, stdout, _ io.Writer) error {
+		mu.Lock()
+		defer mu.Unlock()
+		ran = append(ran, configuration.Label)
+		_, err := io.WriteString(stdout, configuration.Label)
+		return err
+	}
+	var out strings.Builder
+	c.Stdout = &out
+	c.Prepare = func(context.Context, *BuildConfiguration, []string) ([]string, error) {
+		return nil, errors.New("not with Execute")
+	}
+	if err := c.Setup(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(ran)
+	if !slices.Equal(ran, []string{"app", "docs", "go", "ios"}) || out.Len() != len("appdocsgoios") {
+		t.Fatalf("ran %v, output %q", ran, out.String())
+	}
+	c.Execute = func(context.Context, *BuildConfiguration, io.Writer, io.Writer) error {
+		return errors.New("host failed")
+	}
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "host failed") {
+		t.Fatalf("got %v", err)
 	}
 }

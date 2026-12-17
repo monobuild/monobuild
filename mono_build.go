@@ -47,8 +47,11 @@ type (
 		DisableParallelism bool   // DisableParallelism can be used to run build independently of markers
 		MarkerName         string // MarkerName is the name of the file with the build configuration
 
-		Labels    []string // Labels are the labels of this host; NewMonoBuild sets HostLabels()
-		SkipUnmet bool     // SkipUnmet skips the configurations whose requirements this host does not meet, instead of an error in Setup
+		Labels []string // Labels are the labels of this host; NewMonoBuild sets HostLabels()
+		// Hosts are the label sets of the hosts that Execute sends configurations to; if it is not nil, a configuration
+		// needs one host with all its required labels, and Labels is not used
+		Hosts     [][]string
+		SkipUnmet bool // SkipUnmet skips the configurations whose requirements this host does not meet, instead of an error in Setup
 
 		// SkipDependencies limits Setup to the limit configuration itself: its dependencies are skipped, as if they ran before
 		SkipDependencies bool
@@ -66,6 +69,10 @@ type (
 
 		// Output returns the writers for the commands of one configuration; if it is set, Stdout and Stderr are not used
 		Output func(configuration *BuildConfiguration) (stdout, stderr io.Writer)
+
+		// Execute runs a configuration in place of Prepare and the commands, for example on another host; it gets the
+		// writers of Output, else Stdout and Stderr
+		Execute func(ctx context.Context, configuration *BuildConfiguration, stdout, stderr io.Writer) error
 	}
 )
 

@@ -94,6 +94,14 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 		build.emit(event)
 	}()
 
+	stdout := cmp.Or[io.Writer](build.Stdout, os.Stdout)
+	stderr := cmp.Or[io.Writer](build.Stderr, os.Stderr)
+	if build.Output != nil {
+		stdout, stderr = build.Output(configuration)
+	}
+	if build.Execute != nil {
+		return build.Execute(ctx, configuration, stdout, stderr)
+	}
 	base := os.Environ()
 	if build.Prepare != nil {
 		if base, err = build.Prepare(ctx, configuration, base); err != nil {
@@ -102,11 +110,6 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 	}
 	env := configuration.environment(base)
 	stdin := cmp.Or[io.Reader](build.Stdin, os.Stdin)
-	stdout := cmp.Or[io.Writer](build.Stdout, os.Stdout)
-	stderr := cmp.Or[io.Writer](build.Stderr, os.Stderr)
-	if build.Output != nil {
-		stdout, stderr = build.Output(configuration)
-	}
 	for _, cmd := range configuration.Commands {
 		log.Debug("about to run", "command", cmd)
 		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
