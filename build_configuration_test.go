@@ -1,7 +1,11 @@
 package monobuild
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -194,5 +198,97 @@ func TestSkipWithIndirectDependency(t *testing.T) {
 	if numberOfConfigurations != 3 {
 		t.Log("indirect dependencies should be executed")
 		t.FailNow()
+	}
+}
+
+func writeBuildMarker(t *testing.T, dir, marker string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, DefaultMarkerName), []byte(marker), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMarkerLoopRunsInOrder(t *testing.T) {
+	t.Setenv("MONOBUILD_ITEM", "host")
+	dir := t.TempDir()
+	writeBuildMarker(t, filepath.Join(dir, "prep"), `{
+		"label": "prep",
+		"commands": ["printf 'prep:<%s>\\n' \"$MONOBUILD_ITEM\""]
+	}`)
+	writeBuildMarker(t, dir, `{
+		"label": "build",
+		"dependencies": ["prep"],
+		"environment": {"MONOBUILD_ITEM": "not-the-current-item", "PREFIX": "compile"},
+		"commands": [
+			"printf '%s:<%s>\\n' \"$PREFIX\" \"$MONOBUILD_ITEM\"",
+			"printf 'check:<%s>\\n' \"$MONOBUILD_ITEM\""
+		],
+		"loops": {"values": ["DE", "FR Montréal", "$LITERAL; data", ""]}
+	}`)
+
+	var output bytes.Buffer
+	c := NewMonoBuild(dir)
+	c.Stdout = &output
+	if err := c.LoadConfigurations(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Setup("build"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	want := "prep:<host>\ncompile:<DE>\ncheck:<DE>\ncompile:<FR Montréal>\ncheck:<FR Montréal>\n" +
+		"compile:<$LITERAL; data>\ncheck:<$LITERAL; data>\ncompile:<>\ncheck:<>\n"
+	if output.String() != want {
+		t.Fatalf("output = %q; want %q", output.String(), want)
+	}
+}
+
+func TestMarkerLoopStopsAtFirstError(t *testing.T) {
+	dir := t.TempDir()
+	writeBuildMarker(t, dir, `{
+		"label": "build",
+		"commands": [
+			"printf 'try:%s\\n' \"$MONOBUILD_ITEM\"",
+			"test \"$MONOBUILD_ITEM\" != broken",
+			"printf 'ok:%s\\n' \"$MONOBUILD_ITEM\""
+		],
+		"loops": {"values": ["first", "broken", "last"]}
+	}`)
+
+	var output bytes.Buffer
+	c := NewMonoBuild(dir)
+	c.Stdout = &output
+	if err := c.LoadConfigurations(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Setup(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "loop iteration 2") {
+		t.Fatalf("run returned %v; want the second iteration's failure", err)
+	}
+	if got, want := output.String(), "try:first\nok:first\ntry:broken\n"; got != want {
+		t.Fatalf("output = %q; want %q", got, want)
+	}
+}
+
+func TestMarkerLoopRejectsInvalidValues(t *testing.T) {
+	for _, tc := range []struct{ name, loops, want string }{
+		{"missing", `{}`, "loops.values must not be empty"},
+		{"empty", `{"values":[]}`, "loops.values must not be empty"},
+		{"cannot pass NUL in an environment variable", `{"values":["bad\u0000value"]}`, "loops.values[0] contains a NUL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeBuildMarker(t, dir, `{"label":"build","loops":`+tc.loops+`}`)
+			if err := NewMonoBuild(dir).LoadConfigurations(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("LoadConfigurations returned %v; want %q", err, tc.want)
+			}
+		})
 	}
 }

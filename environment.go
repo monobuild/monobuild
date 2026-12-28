@@ -19,11 +19,11 @@ import (
 	"mvdan.cc/sh/v3/expand"
 )
 
-// environment returns base plus the configuration's variables; on duplicates the configuration wins
-func (configuration *BuildConfiguration) environment(base []string) expand.Environ {
+// environment layers marker variables over base and iteration-specific overrides over both.
+func (configuration *BuildConfiguration) environment(base []string, overrides ...string) expand.Environ {
 	env := slices.Clip(base) // append must not write into a slice that parallel configurations share
 	for k, v := range configuration.Environment {
 		env = append(env, k+"="+v)
 	}
-	return expand.ListEnviron(env...)
+	return expand.ListEnviron(append(env, overrides...)...)
 }

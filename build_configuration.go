@@ -26,6 +26,11 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
+// BuildLoop holds the ordered inputs for repeated runs of a marker.
+type BuildLoop struct {
+	Values []string `json:"values"`
+}
+
 // BuildConfiguration contains information about how to build the software
 type BuildConfiguration struct {
 	Commands     []string          `json:"commands"`     // Command is the command to run
@@ -35,6 +40,8 @@ type BuildConfiguration struct {
 	Parallel     bool              `json:"parallel"`     // Parallel determines whether build configuration is allowed to run in parallel
 	Artifacts    []string          `json:"artifacts"`    // Artifacts are glob patterns of files to keep, relative to the directory; the daemon keeps them
 	Requires     []string          `json:"requires"`     // Requires are labels that the host must all have, for example os:darwin or xcode
+
+	Loops *BuildLoop `json:"loops,omitempty"` // Optional ordered repetitions, with each item available as MONOBUILD_ITEM
 
 	directory string `json:"-"` // directory is used to store the directory of the build configuration
 	skip      bool   `json:"-"` // skip is a flag to skip configuration based on the limit flag
@@ -108,20 +115,34 @@ func (configuration *BuildConfiguration) run(ctx context.Context, stage *Stage) 
 			return fmt.Errorf("%s: prepare: %w", configuration, err)
 		}
 	}
-	env := configuration.environment(base)
 	stdin := cmp.Or[io.Reader](build.Stdin, os.Stdin)
-	for _, cmd := range configuration.Commands {
-		log.Debug("about to run", "command", cmd)
-		file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
-		if err != nil {
-			return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
+	runCommands := func(overrides ...string) error {
+		env := configuration.environment(base, overrides...)
+		for _, cmd := range configuration.Commands {
+			log.Debug("about to run", "command", cmd)
+			file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
+			if err != nil {
+				return fmt.Errorf("%s: parse %q: %w", configuration, cmd, err)
+			}
+			r, err := interp.New(interp.Env(env), interp.StdIO(stdin, stdout, stderr), interp.Dir(configuration.directory))
+			if err != nil {
+				return fmt.Errorf("%s: %w", configuration, err)
+			}
+			if err := r.Run(ctx, file); err != nil {
+				return fmt.Errorf("%s: run %q: %w", configuration, cmd, err)
+			}
 		}
-		r, err := interp.New(interp.Env(env), interp.StdIO(stdin, stdout, stderr), interp.Dir(configuration.directory))
-		if err != nil {
-			return fmt.Errorf("%s: %w", configuration, err)
+		return nil
+	}
+	if configuration.Loops == nil {
+		return runCommands()
+	}
+	for i, value := range configuration.Loops.Values {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if err := r.Run(ctx, file); err != nil {
-			return fmt.Errorf("%s: run %q: %w", configuration, cmd, err)
+		if err := runCommands("MONOBUILD_ITEM=" + value); err != nil {
+			return fmt.Errorf("loop iteration %d: %w", i+1, err)
 		}
 	}
 	return nil
