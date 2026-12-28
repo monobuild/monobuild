@@ -266,6 +266,17 @@ func (c *MonoBuild) AddBuildConfiguration(configuration *BuildConfiguration) err
 	if slices.ContainsFunc(configuration.Requires, func(label string) bool { return strings.TrimSpace(label) != label || label == "" }) {
 		return fmt.Errorf("build configuration %q: a required label is empty or has spaces around it", configuration.Label)
 	}
+	if configuration.Loops != nil {
+		values := configuration.Loops.Values
+		if len(values) == 0 {
+			return fmt.Errorf("%s: loops.values must not be empty", configuration)
+		}
+		for i, value := range values {
+			if strings.ContainsRune(value, 0) {
+				return fmt.Errorf("%s: loops.values[%d] contains a NUL", configuration, i)
+			}
+		}
+	}
 	if _, ok := c.configurations[configuration.Label]; ok {
 		return fmt.Errorf("label %q is not unique", configuration.Label)
 	}

@@ -56,6 +56,7 @@ A marker file is JSON and contains a build configuration with the following fiel
 |---|---|---|
 |`commands`|false|Commands are shell commands to be executed|
 |`environment`|false|Environment variables passed to the commands, as an object of strings|
+|`loops`|false|An optional object with a non-empty `values` array of strings; run all commands once per value in order|
 |`label`|true|Label is the name of the build configuration|
 |`dependencies`|false|A list of dependencies to other build configurations|
 |`parallel`|false|Build configuration may be run in parallel with other build configurations|
@@ -69,6 +70,24 @@ A valid sample (`mb-cli init` writes one like it):
       "environment": {"MONOBUILD_VERSION": "develop"},
       "label": "main"
     }
+
+To run one marker for several inputs, use `loops.values` and read the current item
+from the `MONOBUILD_ITEM` environment variable:
+
+```json
+{
+  "label": "regional-build",
+  "loops": {"values": ["DE", "FR"]},
+  "commands": ["make build LOCALE=\"$MONOBUILD_ITEM\""]
+}
+```
+
+Each iteration gets its own value of `MONOBUILD_ITEM`, overriding any variable of
+that name in the marker or inherited environment for those commands only. Quote
+it as shown if a value can contain spaces. Dependencies run once, and iterations
+run sequentially in the same directory even if the marker may run alongside
+other markers. The first failed command stops the loop. Omitting `loops` runs the
+marker once, as before.
 
 Markers were YAML before. `mb-cli migrate` converts all YAML markers below the current directory to JSON, in place; it skips markers that are JSON already, keeps the file mode, and stops at a marker with an unknown field, without a change to that file. JSON has no comments, so the comments of a YAML marker are lost; check the result before you commit it. A string keeps its exact text (`PORT: 08080` becomes `"08080"`). A YAML marker that is not converted stops the build with an error that names `mb-cli migrate`. `mb-cli migrate` and `monobuild migrate` are temporary: a later release removes them, together with the YAML dependency. Convert your files before then.
 
